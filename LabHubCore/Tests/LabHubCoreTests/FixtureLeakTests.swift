@@ -27,6 +27,8 @@ struct FixtureLeakTests {
     /// Fields that carry no free text (dates, numbers, flags, enums).
     static let safeDayKeys: Set<String> = ["date", "blocks", "parking_lot_count", "non_negotiables"]
     static let safeBlockKeys: Set<String> = ["row", "start", "end", "kind", "status", "time_uncertain", "tips"]
+    /// Flags copied through unchanged by `sanitize_feed.py`; each must be true or false.
+    static let flagBlockKeys: Set<String> = ["private"]
 
     private func matches(_ pattern: String, _ text: String) -> Bool {
         text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
@@ -61,6 +63,9 @@ struct FixtureLeakTests {
                 for (key, value) in block {
                     if let pattern = Self.blockRules[key] {
                         if let text = value as? String, !matches(pattern, text) { leaks.append("\(id) \(key): \(text)") }
+                    } else if Self.flagBlockKeys.contains(key) {
+                        // A flag the sanitizer copies through as is: anything but true/false could carry text.
+                        if !(value is Bool) { leaks.append("\(id) \(key): not a flag") }
                     } else if !Self.safeBlockKeys.contains(key) {
                         leaks.append("\(id): unknown block field '\(key)'")
                     }

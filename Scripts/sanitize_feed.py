@@ -22,11 +22,11 @@ TIME_RANGE = re.compile(r"\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*[-–]\s*\d{1,2}(?::
 # actual_end is free text. Only a clock time, a dash or "Not recorded" may pass.
 SAFE_ACTUAL_END = re.compile(r"^(?:(?:~|By )?\d{1,2}:\d{2} ?[AP]M(?: Nov \d+)?|—|Not recorded)$")
 
-# Every field the sanitizer knows how to handle. A field not listed here stops the script, because
+# Every field the sanitizer knows how to handle (`private` is a flag, copied as is). A field not listed here stops the script, because
 # `dict(block)` below would copy it through unchanged and leak whatever text it holds (ADR 0004).
 KNOWN_DAY_KEYS = {"date", "p1", "p2", "window", "note_path", "parking_lot_count", "non_negotiables", "blocks"}
 KNOWN_BLOCK_KEYS = {"row", "start", "end", "kind", "status", "status_raw", "task", "priority", "done_test",
-                    "actual_end", "time_uncertain", "tips"}
+                    "actual_end", "time_uncertain", "tips", "private"}
 
 
 def require_known(keys, known: set, where: str) -> None:
@@ -51,6 +51,9 @@ def sanitize_actual_end(value):
 
 def sanitize_block(block: dict) -> dict:
     require_known(block, KNOWN_BLOCK_KEYS, f"block {block.get('row')}")
+    # `private` is copied through as is, so it must be a flag and never text.
+    if "private" in block and not isinstance(block["private"], bool):
+        sys.exit(f"block {block.get('row')}: 'private' must be true or false")
     row = block["row"]
     out = dict(block)
     out["task"] = f"Break {row}" if block["kind"] == "break" else f"Task {row}"

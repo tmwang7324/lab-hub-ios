@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Tests for sanitize_feed.py. Standard library only.
+
+Run: python3 -I -m unittest discover -s Scripts -p 'test_*.py'
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sanitize_feed  # noqa: E402
+
+
+def feed_with(block_overrides: dict) -> dict:
+    block = {
+        "row": 1, "start": "2026-11-20T09:00:00-05:00", "end": "2026-11-20T10:00:00-05:00",
+        "task": "Secret call", "priority": "P1 secret project", "done_test": "secret test",
+        "tips": ["secret tip"], "actual_end": "secret", "status": "planned", "status_raw": "planned",
+        "kind": "work", "time_uncertain": False,
+    }
+    block.update(block_overrides)
+    return {
+        "version": 1, "generated_at": "x", "today": "2026-11-20", "source_commit": "abcdef1",
+        "days": [{"date": "2026-11-20", "p1": "Secret", "p2": None, "window": "9am-5pm secret",
+                  "note_path": "Plans/secret.md", "parking_lot_count": 0, "non_negotiables": [],
+                  "blocks": [block]}],
+        "warnings": [],
+    }
+
+
+class PrivateField(unittest.TestCase):
+    def test_private_true_is_kept_and_text_still_replaced(self):
+        block = sanitize_feed.sanitize(feed_with({"private": True}))["days"][0]["blocks"][0]
+        self.assertIs(block["private"], True)
+        self.assertEqual(block["task"], "Task 1")
+        self.assertEqual(block["done_test"], "Done test 1")
+        self.assertEqual(block["tips"], ["Tip 1.1"])
+        self.assertNotIn("secret", repr(block).lower())
+
+    def test_private_false_is_kept(self):
+        block = sanitize_feed.sanitize(feed_with({"private": False}))["days"][0]["blocks"][0]
+        self.assertIs(block["private"], False)
+
+    def test_a_feed_without_private_still_sanitizes(self):
+        block = sanitize_feed.sanitize(feed_with({}))["days"][0]["blocks"][0]
+        self.assertNotIn("private", block)
+
+    def test_a_non_bool_private_stops_the_script(self):
+        with self.assertRaises(SystemExit):
+            sanitize_feed.sanitize(feed_with({"private": "secret text"}))
+
+    def test_an_unknown_field_still_stops_the_script(self):
+        with self.assertRaises(SystemExit):
+            sanitize_feed.sanitize(feed_with({"notes": "secret"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
