@@ -15,7 +15,7 @@ struct IntegrationTests {
         defer { try? FileManager.default.removeItem(at: copy) }
 
         let moment = try Moment.resolve(feedData: Data(contentsOf: copy), at: ny("2026-11-20 11:25"))
-        #expect(moment == .inBlock(text: "Task 3", end: ny("2026-11-20 11:40")))
+        #expect(moment == .inBlock(text: "Task 3", blockID: "2026-11-20#3", start: ny("2026-11-20 11:20"), end: ny("2026-11-20 11:40")))
     }
 
     @Test("the same instant written with different offsets gives the same Moment")
@@ -29,7 +29,7 @@ struct IntegrationTests {
 
         let answers = try [newYork, utc, tokyo].map { try Moment.resolve(feedData: data, at: $0, log: LabHubLog(sinks: [])) }
 
-        #expect(answers.allSatisfy { $0 == .inBlock(text: "Task 1", end: ny("2026-11-20 10:30")) })
+        #expect(answers.allSatisfy { $0 == .inBlock(text: "Task 1", blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"), end: ny("2026-11-20 10:30")) })
     }
 
     @Test("a decode, then a resolve, leave a log trail in that order")
@@ -74,7 +74,7 @@ struct IntegrationTests {
             return try await group.reduce(into: [Moment]()) { $0.append($1) }
         }
         #expect(answers.count == 50)
-        #expect(answers.allSatisfy { $0 == .inBlock(text: "Task 1", end: ny("2026-11-20 10:30")) })
+        #expect(answers.allSatisfy { $0 == .inBlock(text: "Task 1", blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"), end: ny("2026-11-20 10:30")) })
         #expect(recorder.entries.count == 150, "3 log lines per resolve, none lost")
     }
 }

@@ -55,9 +55,9 @@ do {
     localTimeFormatter.timeZone = .current
     let staleNote = { (isStale: Bool) in isStale ? " [stale feed]" : "" }
     switch try Moment.resolve(feedData: data, at: instant, log: log) {
-    case .inBlock(let text, let until, let isStale): print("in a block: \(text) (until \(localTimeFormatter.string(from: until)))\(staleNote(isStale))")
-    case .inBreak(let text, let until, let isStale): print("in a break: \(text) (until \(localTimeFormatter.string(from: until)))\(staleNote(isStale))")
-    case .waiting(let text, let start, _, let isStale): print("waiting: next is \(text) at \(localTimeFormatter.string(from: start))\(staleNote(isStale))")
+    case .inBlock(let text, _, _, let until, let isStale): print("in a block: \(text) (until \(localTimeFormatter.string(from: until)))\(staleNote(isStale))")
+    case .inBreak(let text, _, _, let until, let isStale): print("in a break: \(text) (until \(localTimeFormatter.string(from: until)))\(staleNote(isStale))")
+    case .waiting(let text, _, let start, _, let isStale): print("waiting: next is \(text) at \(localTimeFormatter.string(from: start))\(staleNote(isStale))")
     case .nothingLeft: print("nothing left")
     case .cantRefresh: print("can't refresh: the feed is stale and has nothing current or still to come")
     }
