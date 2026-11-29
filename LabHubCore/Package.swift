@@ -1,10 +1,10 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.4
 // LabHubCore: all of Lab Hub's logic, with no iOS UI frameworks, so it is testable with `swift test`.
 import PackageDescription
 
 let package = Package(
     name: "LabHubCore",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v27), .macOS(.v14)],
     products: [
         .library(name: "LabHubCore", targets: ["LabHubCore"]),
         .executable(name: "labhub-moment", targets: ["labhub-moment"]),
