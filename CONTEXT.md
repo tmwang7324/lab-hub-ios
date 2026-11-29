@@ -44,6 +44,18 @@ _Avoid_: stale block, expired block, dropped block
 What the lock screen shows at a given instant: in a block, in a break, waiting for the next block, nothing left, or can't refresh. The three that show a block also say whether the feed is stale. Nothing left only comes from a fresh feed; a stale one gives can't refresh instead.
 _Avoid_: state, status (status is a block's own outcome)
 
+**Can't refresh**:
+The Moment for when the phone has no usable feed: the feed is stale with no current or future block, or there is no feed at all (the first fetch failed and nothing is cached, or the fetched bytes can't be read). The app shows it with a one-line refresh problem saying why; the widget and Live Activity only send you to the app.
+_Avoid_: error, offline
+
+**Refresh problem**:
+The one-line reason the app gives under can't refresh, such as the token being rejected or the feed being unreadable. It never contains the token or plan text. A missing or wrong Secrets value is not a refresh problem: it is a config problem, shown in the app's Config section.
+_Avoid_: error message
+
+**Cached feed**:
+The last feed that was fetched and decoded successfully, kept in the shared App Group container so the app and widget can show a Moment without the network. A failed or unreadable fetch never replaces it.
+_Avoid_: offline copy, backup
+
 **Next block**:
 The earliest block that hasn't started yet, across every plan in the feed. The plan it belongs to doesn't matter, so after a late block ends, the next block can be tomorrow's first one.
 _Avoid_: upcoming task
