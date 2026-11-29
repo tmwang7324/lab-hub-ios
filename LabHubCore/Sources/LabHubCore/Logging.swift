@@ -4,6 +4,16 @@
 //   1. Never log plan text (a block's task, priority or done test). Log block ids (`2026-11-20#1`).
 //   2. Never log a secret's value. Log that it is set, how long it is, and what it starts with.
 //
+// CATEGORIES (every `LogCategory` is listed here; add the line when you add the case):
+//   feed:     decoding feed.json
+//   moment:   resolving the Moment
+//   config:   reading Secrets.xcconfig values
+//   network:  fetching the feed (status, ETag outcome, token expiry; never the body or the token)
+//   push:     APNs tokens and pushes (ids and times only)
+//   cache:    the saved feed on disk (load, save, fallback, how old it is)
+//   activity: the Live Activity (start, update, end, swipe, button presses)
+//   widget:   widget timelines and reloads
+//
 // Where to read the output:
 //   - Xcode: the debug console while the app runs.
 //   - Console.app: filter by subsystem `com.labhub.core` (and a category such as `feed`).
@@ -32,8 +42,11 @@ public enum LogCategory: String, Sendable, CaseIterable {
     case feed       // decoding feed.json
     case moment     // resolving the Moment
     case config     // reading Secrets.xcconfig values
-    case network    // fetching the feed (not built yet)
-    case push       // APNs tokens and pushes (not built yet)
+    case network    // fetching the feed
+    case push       // APNs tokens and pushes
+    case cache      // the saved feed on disk
+    case activity   // the Live Activity
+    case widget     // widget timelines and reloads
 }
 
 public struct LogEntry: Equatable, Sendable {
