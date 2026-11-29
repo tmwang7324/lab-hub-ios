@@ -213,7 +213,7 @@ struct CommandLineEndToEndTests {
 /// Knows the answer without using the code under test: it reads the raw JSON and checks each block's
 /// times itself. It accepts any matching block, because which one wins on an overlap is not specified.
 private struct Oracle {
-    struct Row { let start: Date; let end: Date; let displayText: String; let isBreak: Bool }
+    struct Row { let id: String; let start: Date; let end: Date; let displayText: String; let isBreak: Bool }
     let rows: [Row]
     let generatedAt: Date
 
@@ -223,7 +223,8 @@ private struct Oracle {
         generatedAt = try #require(parse.date(from: json["generated_at"] as! String))
         rows = (json["days"] as! [[String: Any]]).flatMap { day in
             (day["blocks"] as! [[String: Any]]).map { block in
-                Row(start: parse.date(from: block["start"] as! String)!,
+                Row(id: "\(day["date"] as! String)#\(block["row"] as! Int)",
+                    start: parse.date(from: block["start"] as! String)!,
                     end: parse.date(from: block["end"] as! String)!,
                     // What the lock screen may show: a private block's task never appears.
                     displayText: (block["private"] as? Bool == true) ? "Busy" : block["task"] as! String,
@@ -237,15 +238,15 @@ private struct Oracle {
         // can't say nothing is left.
         let stale = instant.timeIntervalSince(generatedAt) > 26 * 3600
         let current = rows.filter { $0.start <= instant && instant < $0.end }
-            .map { $0.isBreak ? Moment.inBreak(text: $0.displayText, end: $0.end, isStale: stale)
-                              : .inBlock(text: $0.displayText, end: $0.end, isStale: stale) }
+            .map { $0.isBreak ? Moment.inBreak(text: $0.displayText, blockID: $0.id, start: $0.start, end: $0.end, isStale: stale)
+                              : .inBlock(text: $0.displayText, blockID: $0.id, start: $0.start, end: $0.end, isStale: stale) }
         if !current.isEmpty { return current }
 
         // Nothing current: the Next block is any block (of any plan) that starts soonest after the instant.
         let future = rows.filter { instant < $0.start && $0.start < $0.end }
         guard let soonest = future.map(\.start).min() else { return [stale ? .cantRefresh : .nothingLeft] }
         return future.filter { $0.start == soonest }
-            .map { Moment.waiting(text: $0.displayText, start: $0.start, end: $0.end, isStale: stale) }
+            .map { Moment.waiting(text: $0.displayText, blockID: $0.id, start: $0.start, end: $0.end, isStale: stale) }
     }
 
     /// Every block edge, with one second either side: where mistakes hide.
