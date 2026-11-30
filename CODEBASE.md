@@ -2,7 +2,7 @@
 
 ## Commands
 - Test (all, 253 tests in 36 suites as of 2026-11-30): `cd LabHubCore && swift test`
-- Vault tests (62 as of 2026-11-30): `cd <vault>/.github/scripts && python3 -I -m unittest discover -s .`
+- Vault tests (66 as of 2026-11-30): `cd <vault>/.github/scripts && python3 -I -m unittest discover -s .`
 - Run the resolver: `cd LabHubCore && swift run labhub-moment Tests/LabHubCoreTests/Fixtures/feed-2026-11-20.json --at 2026-11-20T10:00:00-05:00` (`--quiet` hides the log; exit 0 answered, 1 bad feed, 2 bad arguments)
 - Also log to stderr: `LABHUB_LOG_STDERR=1`
 - Sanitize a real feed into a fixture: `python3 -I Scripts/sanitize_feed.py real-feed.json > LabHubCore/Tests/LabHubCoreTests/Fixtures/feed-YYYY-MM-DD.json` (tests: `Scripts/test_sanitize_feed.py`)
@@ -34,7 +34,7 @@
 - `Config/Secrets.example.xcconfig` → copy to `Config/Secrets.xcconfig`
 - No `project.yml`, app target or widget target yet.
 - Feed generator: vault repo `tmwang7324/Obsidian-Notes`, `.github/scripts/build_feed.py` and `.github/workflows/feed.yml`; output is `feed.json` on its `feed` branch. `[private]` task prefix → `"private": true`.
-- Live Activity tick: vault `.github/scripts/{live_activity_tick,apns}.py`, `.github/workflows/live-activity-tick.yml`. **Disabled** until setup #13; turn on with `gh workflow enable "Live Activity tick" -R tmwang7324/Obsidian-Notes`. `LA_PHONE_STATE` = `{activity: running|none|dismissed|unknown, started_at, swipe_reportable}`. The push-to-start attributes type is `LabHubActivityAttributes` (the widget's type must match).
+- Live Activity tick: vault `.github/scripts/{live_activity_tick,apns}.py`, `.github/workflows/live-activity-tick.yml`. **Disabled** until setup #13; turn on with `gh workflow enable "Live Activity tick" -R tmwang7324/Obsidian-Notes`. `LA_PHONE_STATE` = `{activity: running|none|dismissed|unknown, started_at, swipe_reportable}`; `started_at` needs a UTC offset or it is dropped (no 7 h restart); `dismissed` with `swipe_reportable` false counts as `none`; the restart is tried once. The push-to-start attributes type is `LabHubActivityAttributes` (the widget's type must match).
 
 ## Gotchas
 - A guardrail hook needs `Tests/LabHubCoreTests/XTests.swift` to exist and be non-empty before `Sources/LabHubCore/X.swift` can be written.

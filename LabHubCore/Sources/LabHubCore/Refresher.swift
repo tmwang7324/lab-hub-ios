@@ -10,7 +10,7 @@ import Foundation
 // MARK: - The request
 
 /// The shape of the feed request, and the one place that knows it. `FeedTransport.fetch(etag:)` takes only
-/// the ETag, so the real transport (`URLSessionFeedTransport.init(token:...)`) holds the token and builds
+/// the ETag, so the real transport (`URLSessionFeedTransport(tokenStore:)` or `(tokenProvider:)`) holds the token and builds
 /// every request here: token and ETag in, `URLRequest` out.
 public enum FeedRequest {
     public static let host = "api.github.com"

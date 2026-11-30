@@ -16,18 +16,18 @@ Status: running
 ### Layer 0 (fixed point: 3bfb796)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #9 Contract: app-core protocols, Live Activity state, stand-ins | `LabHubCore/Package.swift`, `Sources/LabHubCore/Logging.swift`, `Sources/LabHubCore/Contracts.swift`, `Tests/LabHubCoreTests/ContractsTests.swift`, `Tests/LabHubCoreTests/Fakes.swift` | none | done (`c17279b`), not reviewed |
-| #10 Moment names its block | `Sources/LabHubCore/Moment.swift`, `Sources/labhub-moment/main.swift`, `Tests/LabHubCoreTests/{MomentTests,IntegrationTests,DiagnosticsTests,EndToEndTests}.swift` | none | done (`875f8c0`), not reviewed |
-| #11 Vault: `[private]` in the feed; sanitizer learns `private` | vault `.github/scripts/build_feed.py` and its tests; `Scripts/sanitize_feed.py`, `Tests/LabHubCoreTests/FixtureLeakTests.swift` | none | done (vault `70b031b`, here `6e09e15`), not reviewed |
-| #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | done (vault `26027e5` + `005485b`, here `70ed840`), not reviewed; workflow disabled until #13 |
+| #9 Contract: app-core protocols, Live Activity state, stand-ins | `LabHubCore/Package.swift`, `Sources/LabHubCore/Logging.swift`, `Sources/LabHubCore/Contracts.swift`, `Tests/LabHubCoreTests/ContractsTests.swift`, `Tests/LabHubCoreTests/Fakes.swift` | none | done (`c17279b`), reviewed 2026-11-30 |
+| #10 Moment names its block | `Sources/LabHubCore/Moment.swift`, `Sources/labhub-moment/main.swift`, `Tests/LabHubCoreTests/{MomentTests,IntegrationTests,DiagnosticsTests,EndToEndTests}.swift` | none | done (`875f8c0`), reviewed 2026-11-30 |
+| #11 Vault: `[private]` in the feed; sanitizer learns `private` | vault `.github/scripts/build_feed.py` and its tests; `Scripts/sanitize_feed.py`, `Tests/LabHubCoreTests/FixtureLeakTests.swift` | none | done (vault `70b031b`, here `6e09e15`), reviewed 2026-11-30 |
+| #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | done (vault `26027e5` + `005485b`, here `70ed840`), reviewed 2026-11-30; workflow disabled until #13 |
 | #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | todo (human) |
 
 ### Layer 1 (fixed point: d19e592)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #14 App core: fetch, cached feed, refresh problems | `Sources/LabHubCore/{Refresher,TokenSync}.swift` and their tests | #9, #10 | running |
-| #15 Real network, App Group cache, Keychain | `Sources/LabHubCore/{URLSessionFeedTransport,AppGroupFeedCache,KeychainTokenStore}.swift` and their tests | #9 | running |
-| #16 Widget schedule | `Sources/LabHubCore/WidgetTimeline.swift` and its test | #10 | running |
+| #14 App core: fetch, cached feed, refresh problems | `Sources/LabHubCore/{Refresher,TokenSync}.swift` and their tests | #9, #10 | done (`d2eefc5`, fixes `9de6331`), reviewed |
+| #15 Real network, App Group cache, Keychain | `Sources/LabHubCore/{URLSessionFeedTransport,AppGroupFeedCache,KeychainTokenStore}.swift` and their tests | #9 | done (`e6a1152`, fixes `9de6331`), reviewed |
+| #16 Widget schedule | `Sources/LabHubCore/WidgetTimeline.swift` and its test | #10 | done (`6dace86`, fixes `9de6331`), reviewed |
 
 ### Layer 2 (fixed point: )
 | Ticket | Owns | Blocked by | Status |
@@ -65,6 +65,13 @@ Paths without a prefix are under `LabHubCore/`.
 - **Next:** B4 curate for Layer 0 (CODEBASE.md, mark #9–#12 on the tracker), then Layer 1 (#14–#16). #13 (the wizard) is still todo.
 - **2026-11-30:** Layer 0 curated (CODEBASE.md updated, #9–#12 closed). Layer 1 started.
 
+## Resume notes (2026-11-30)
+
+- Layers 0 and 1 are built, reviewed and closed (#9–#12, #14–#16). Vault fixes: `eaafded`, `e1684a3`. 253 Swift and 66 vault tests pass.
+- Local `main` is not pushed, so new worktrees still start from `origin/main` (`3bfb796`).
+- Review report, including open run issues: `code review/2026-11-30-lock-screen-slice-layers-0-1.md` (not committed).
+- **Next:** Layer 2 (#17, #18, #20). #13 (the wizard) is still todo.
+
 ## Review log
 
 ### Layer 0
@@ -78,7 +85,9 @@ Skipped at the user's request (2026-11-29), to save tokens. Reopened at the user
 | P4 | Spec | fixed (auto, vault `eaafded`) | 1:00 run accepted until 1:20 | |
 | P5 | Spec | leave | Both copies identical today and the file says so; a cross-repo check has nowhere to run | |
 | P6 | Spec | leave | Reviewer's fix is "keep both": the test and guard are wanted | |
-| S1–S5 | Standards | pending user | | |
+| S1 | Standards | fix (vault `e1684a3`) | a start time with no offset is dropped instead of crashing the tick | |
+| S3 | Standards | fix (vault `e1684a3`) | block id on the failure line; pushes picked by token | |
+| S2, S4, S5 | Standards | leave | user's choice (2026-11-30) | |
 
 ### Layer 1 (fixed point `d19e592`, merged at `c7a6918`, 237 tests)
 | Finding | Axis | Choice | Reason | Rule |
@@ -90,4 +99,5 @@ Skipped at the user's request (2026-11-29), to save tokens. Reopened at the user
 | P5 | Spec | leave | Keychain group path needs an entitlement unsigned tests lack; covered by phone test 5; noted in CODEBASE.md | |
 | P6 | Spec | fixed (auto, doc only, `9de6331`) | `cacheAge` = age since body last changed | |
 | P7 | Spec | fixed (auto, `9de6331`) | cap pins the `now` entry | |
-| S1–S6 | Standards | pending user | S1 and S2 overlap P2 and P1; S3 partly overlaps P7 | |
+| S1–S3 | Standards | fixed by Spec P2, P1, P7 (`9de6331`) | re-checked 2026-11-30 | |
+| S4–S6 | Standards | leave | user's choice (2026-11-30) | |
