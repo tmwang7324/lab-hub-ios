@@ -22,12 +22,12 @@ Status: running
 | #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | done (vault `26027e5` + `005485b`, here `70ed840`), not reviewed; workflow disabled until #13 |
 | #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | todo (human) |
 
-### Layer 1 (fixed point: )
+### Layer 1 (fixed point: d19e592)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #14 App core: fetch, cached feed, refresh problems | `Sources/LabHubCore/{Refresher,TokenSync}.swift` and their tests | #9, #10 | todo |
-| #15 Real network, App Group cache, Keychain | `Sources/LabHubCore/{URLSessionFeedTransport,AppGroupFeedCache,KeychainTokenStore}.swift` and their tests | #9 | todo |
-| #16 Widget schedule | `Sources/LabHubCore/WidgetTimeline.swift` and its test | #10 | todo |
+| #14 App core: fetch, cached feed, refresh problems | `Sources/LabHubCore/{Refresher,TokenSync}.swift` and their tests | #9, #10 | running |
+| #15 Real network, App Group cache, Keychain | `Sources/LabHubCore/{URLSessionFeedTransport,AppGroupFeedCache,KeychainTokenStore}.swift` and their tests | #9 | running |
+| #16 Widget schedule | `Sources/LabHubCore/WidgetTimeline.swift` and its test | #10 | running |
 
 ### Layer 2 (fixed point: )
 | Ticket | Owns | Blocked by | Status |
@@ -68,4 +68,26 @@ Paths without a prefix are under `LabHubCore/`.
 ## Review log
 
 ### Layer 0
-Skipped at the user's request (2026-11-29), to save tokens. #9–#12 are unreviewed. If reviewed later: fixed point `3bfb796` here, and for the vault the parent of `70b031b`.
+Skipped at the user's request (2026-11-29), to save tokens. Reopened at the user's request (2026-11-30): reviewing `3bfb796..70ed840` here and vault `70b031b~1..005485b` (`.github/` only). Running alongside Layer 1's implementers.
+
+| Finding | Axis | Choice | Reason | Rule |
+|---|---|---|---|---|
+| P1 | Spec | fixed (auto, vault `eaafded`) | `dismissed` with `swipe_reportable` false now starts like `none` | |
+| P2 | Spec | fixed (auto, documented) | Retrying a missed restart would stack a second activity; one-shot restart documented as a known limit, test added. A real heal needs the app to report a fresh `started_at` (#19) | |
+| P3 | Spec | fixed (auto, vault `eaafded`) | One provider token per run; `iat` floored to a 20-min slot | |
+| P4 | Spec | fixed (auto, vault `eaafded`) | 1:00 run accepted until 1:20 | |
+| P5 | Spec | leave | Both copies identical today and the file says so; a cross-repo check has nowhere to run | |
+| P6 | Spec | leave | Reviewer's fix is "keep both": the test and guard are wanted | |
+| S1–S5 | Standards | pending user | | |
+
+### Layer 1 (fixed point `d19e592`, merged at `c7a6918`, 237 tests)
+| Finding | Axis | Choice | Reason | Rule |
+|---|---|---|---|---|
+| P1 | Spec | fixed (auto, `9de6331`) | token expiry mapped on every HTTP response, not just 2xx | |
+| P2 | Spec | fixed (auto, `9de6331`) | transport builds requests from `FeedRequest` (one owner) | |
+| P3 | Spec | fixed (auto, `9de6331`) | `RefreshProblem` for a stale feed; clock-tick `nil` documented (app holds last problem) | |
+| P4 | Spec | fixed (auto, `9de6331`) | placeholder/malformed bundled token never overwrites a stored one | |
+| P5 | Spec | leave | Keychain group path needs an entitlement unsigned tests lack; covered by phone test 5; noted in CODEBASE.md | |
+| P6 | Spec | fixed (auto, doc only, `9de6331`) | `cacheAge` = age since body last changed | |
+| P7 | Spec | fixed (auto, `9de6331`) | cap pins the `now` entry | |
+| S1–S6 | Standards | pending user | S1 and S2 overlap P2 and P1; S3 partly overlaps P7 | |
