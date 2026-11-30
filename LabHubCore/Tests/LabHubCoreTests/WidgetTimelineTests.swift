@@ -194,28 +194,44 @@ struct WidgetTimelineCapTests {
         }
     }
 
-    @Test("the list is capped at 60 entries by default, dropping the oldest first")
+    @Test("the list is capped at 60 entries by default: the now entry stays, then the oldest of the rest go first")
     func defaultCapDropsOldest() throws {
         // Yesterday's blocks (Nov 19) are over by 23:00; 40 blocks today give 80 boundaries.
         let data = try feedWithManyBlocks(40)
         let now = ny("2026-11-19 23:00")
-        let uncapped = WidgetTimeline.entries(feedData: data, at: now, maxEntries: .max)
+        let uncapped = WidgetTimeline.entries(feedData: data, at: now, limit: .max)
         let capped = WidgetTimeline.entries(feedData: data, at: now)
 
         #expect(WidgetTimeline.maxEntries == 60)
         #expect(uncapped.count == 82, "now + 80 boundaries + the stale instant")
         #expect(capped.count == 60)
-        #expect(capped == Array(uncapped.suffix(60)), "the 22 oldest are dropped; the newest, including the stale instant, stay")
+        #expect(capped == [uncapped[0]] + uncapped.suffix(59), "now is pinned; the 22 oldest after it are dropped; the newest, including the stale instant, stay")
+        #expect(capped.first?.date == now)
         #expect(capped.last?.moment == .cantRefresh)
     }
 
-    @Test("a small cap keeps only the newest entries")
+    @Test("a small cap keeps the now entry and the newest of the rest")
     func smallCap() throws {
         let data = try Fixture.data("feed-2026-11-20")
-        let uncapped = WidgetTimeline.entries(feedData: data, at: ny("2026-11-20 10:00"), maxEntries: .max)
-        let capped = WidgetTimeline.entries(feedData: data, at: ny("2026-11-20 10:00"), maxEntries: 3)
+        let now = ny("2026-11-20 10:00")
+        let uncapped = WidgetTimeline.entries(feedData: data, at: now, limit: .max)
+        let capped = WidgetTimeline.entries(feedData: data, at: now, limit: 3)
         #expect(uncapped.count == 7)
-        #expect(capped == Array(uncapped.suffix(3)))
+        #expect(capped.count == 3)
+        #expect(capped == [uncapped[0]] + uncapped.suffix(2))
+    }
+
+    @Test("the now entry is never dropped, whatever the cap")
+    func capKeepsNow() throws {
+        let data = try Fixture.data("feed-2026-11-20")
+        let now = ny("2026-11-20 10:00")
+        let uncapped = WidgetTimeline.entries(feedData: data, at: now, limit: .max)
+        for limit in [0, 1, 2, 3, 6, 7] {
+            let capped = WidgetTimeline.entries(feedData: data, at: now, limit: limit)
+            #expect(capped.first == uncapped.first, "limit \(limit) dropped the now entry")
+            #expect(capped.first?.date == now)
+            #expect(capped.count == min(max(limit, 1), uncapped.count))
+        }
     }
 
     @Test("the real fixtures fit under the default cap untouched")
@@ -226,18 +242,20 @@ struct WidgetTimelineCapTests {
         #expect(entries.first?.date == ny("2026-11-09 17:00"))
     }
 
-    @Test("a cap below one still keeps the newest entry, never an empty list")
+    @Test("a cap below one still keeps the now entry, never an empty list")
     func capBelowOne() throws {
         let data = try Fixture.data("feed-2026-11-20")
-        let entries = WidgetTimeline.entries(feedData: data, at: ny("2026-11-20 10:00"), maxEntries: 0)
+        let now = ny("2026-11-20 10:00")
+        let entries = WidgetTimeline.entries(feedData: data, at: now, limit: 0)
         #expect(entries.count == 1)
+        #expect(entries.first?.date == now)
     }
 
     @Test("dropping entries is logged as a warning under widget")
     func capIsLogged() throws {
         let recorder = LogRecorder()
         _ = WidgetTimeline.entries(feedData: try Fixture.data("feed-2026-11-20"), at: ny("2026-11-20 10:00"),
-                                   maxEntries: 3, log: recorder.log)
+                                   limit: 3, log: recorder.log)
         let line = try #require(recorder.messages(.warning, .widget).first)
         #expect(line.contains("4"), "says how many were dropped")
     }

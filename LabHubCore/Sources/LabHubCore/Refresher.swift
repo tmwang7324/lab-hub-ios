@@ -9,8 +9,9 @@ import Foundation
 
 // MARK: - The request
 
-/// The shape of the feed request. `FeedTransport.fetch(etag:)` takes only the ETag, so the real transport
-/// builds its `URLRequest` here (token in, request out) and this stays the one place that knows the path.
+/// The shape of the feed request, and the one place that knows it. `FeedTransport.fetch(etag:)` takes only
+/// the ETag, so the real transport (`URLSessionFeedTransport.init(token:...)`) holds the token and builds
+/// every request here: token and ETag in, `URLRequest` out.
 public enum FeedRequest {
     public static let host = "api.github.com"
     public static let path = "/repos/tmwang7324/Obsidian-Notes/contents/feed.json"
@@ -24,6 +25,8 @@ public enum FeedRequest {
         parts.host = host
         parts.path = path
         parts.queryItems = [URLQueryItem(name: "ref", value: branch)]
+        // Safe: the scheme, host, path and query above are constants that always form a valid URL
+        // (pinned by FeedRequestTests.requestShape).
         return parts.url!
     }
 
@@ -51,6 +54,9 @@ public enum RefreshProblem: Equatable, Sendable {
     case networkFailure
     /// An answer came back but it is not a readable feed (or the cached copy no longer is).
     case unreadableFeed
+    /// The feed we have is stale (older than 26 hours) and nothing in it is current or still to come, so
+    /// the Moment is can't refresh even though no request failed (e.g. a 200 that is itself a stale feed).
+    case feedStale
     /// Any other status, including a 304 when nothing is cached.
     case unexpectedResponse(status: Int)
 
@@ -61,6 +67,7 @@ public enum RefreshProblem: Equatable, Sendable {
         case .notFound: "GitHub could not find the feed. Check that the feed branch exists."
         case .networkFailure: "Could not reach GitHub. Check the connection."
         case .unreadableFeed: "The feed could not be read."
+        case .feedStale: "The feed is out of date and the app can't refresh it. Check that the feed is being published."
         case .unexpectedResponse(let status): "GitHub answered with an unexpected status (\(status))."
         }
     }
@@ -70,10 +77,14 @@ public enum RefreshProblem: Equatable, Sendable {
 public struct RefreshOutcome: Equatable, Sendable {
     /// What the lock screen shows, from the fresh feed, or else the cached one.
     public let moment: Moment
-    /// Why the fetch failed, when it did, even if the cached feed still gave a Moment. `nil` when nothing
-    /// went wrong, and also when no fetch was made (a clock tick has no reason to report).
+    /// Why the fetch failed, when it did, even if the cached feed still gave a Moment. It is also set when
+    /// the Moment is can't refresh because the feed is stale (`.feedStale`) or unreadable, whether or not
+    /// a fetch was made. `nil` when nothing went wrong, and also when no fetch was made and there is
+    /// nothing to explain: a clock tick never fetches, so with nothing cached it returns can't refresh
+    /// with `nil`. The app holds the last problem across clock ticks and shows that one.
     public let problem: RefreshProblem?
-    /// Seconds since the cached feed was fetched, as of the instant. `nil` when nothing is cached.
+    /// Seconds since the cached feed's body last changed, as of the instant (it counts from `fetchedAt`,
+    /// which a 304 leaves as it was). `nil` when nothing is cached.
     public let cacheAge: TimeInterval?
     /// When the GitHub token stops working, from the last response's header, if it said. No warning UI yet.
     public let tokenExpiry: Date?
@@ -176,9 +187,10 @@ public struct Refresher: Sendable {
     }
 
     /// The Moment from the fresh feed, else the cached one. With neither, can't refresh; a cached feed
-    /// that no longer decodes adds the unreadable-feed problem if nothing else explains it.
+    /// that no longer decodes adds the unreadable-feed problem, and a feed that is stale with nothing
+    /// current or upcoming adds the stale-feed problem, if nothing else explains it.
     private func moment(fresh: Feed?, cached: CachedFeed?, problem: inout RefreshProblem?, at instant: Date) -> Moment {
-        if let fresh { return Moment.resolve(feed: fresh, at: instant, log: log) }
+        if let fresh { return resolved(fresh, problem: &problem, at: instant) }
         guard let cached else {
             log.warning(.moment, "no usable feed; can't refresh")
             return .cantRefresh
@@ -188,6 +200,14 @@ public struct Refresher: Sendable {
             log.warning(.cache, "the cached feed can't be read; can't refresh")
             return .cantRefresh
         }
-        return Moment.resolve(feed: feed, at: instant, log: log)
+        return resolved(feed, problem: &problem, at: instant)
+    }
+
+    /// `Moment.resolve`, plus the stale-feed problem when it comes out can't refresh (the only way a
+    /// decoded feed does, because the feed is stale).
+    private func resolved(_ feed: Feed, problem: inout RefreshProblem?, at instant: Date) -> Moment {
+        let moment = Moment.resolve(feed: feed, at: instant, log: log)
+        if moment == .cantRefresh { problem = problem ?? .feedStale }
+        return moment
     }
 }

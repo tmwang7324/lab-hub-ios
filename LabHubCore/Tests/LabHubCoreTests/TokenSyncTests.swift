@@ -49,6 +49,48 @@ struct TokenSyncTests {
         #expect(store.calls.isEmpty)
     }
 
+    @Test("a placeholder or malformed bundled token never overwrites the stored one, and the store is not touched")
+    func invalidBundledSkipped() async {
+        let invalid = [
+            "YOUR_GITHUB_TOKEN",                      // the example file's placeholder
+            "github_pat_CHANGEME_AAAAAAAAAAAAAAAA",   // right prefix, placeholder text
+            "github_pat_REPLACE_ME_AAAAAAAAAAAAAAA",
+            "not-a-token",                            // no known prefix
+            "github_pat_short",                       // known prefix, too short
+            "   ",                                    // blank
+        ]
+        for bundled in invalid {
+            let store = FakeTokenStore(token: tokenA)
+            let recorder = LogRecorder()
+            let result = await TokenSync.sync(bundled: bundled, store: store, log: recorder.log)
+
+            #expect(result == .invalidBundledToken, "\(bundled)")
+            #expect(store.stored == tokenA)
+            #expect(store.calls.isEmpty, "the store should not even be read")
+            #expect(!recorder.messages(.error, .config).isEmpty)
+            for line in recorder.entries.map(\.message) {
+                #expect(!line.contains(bundled.trimmingCharacters(in: .whitespaces)) || bundled.trimmingCharacters(in: .whitespaces).isEmpty,
+                        "the log held the bundled value: \(line)")
+            }
+        }
+    }
+
+    @Test("a placeholder bundled token with nothing stored saves nothing")
+    func invalidBundledSavesNothing() async {
+        let store = FakeTokenStore()
+        let result = await TokenSync.sync(bundled: "YOUR_GITHUB_TOKEN", store: store, log: LogRecorder().log)
+
+        #expect(result == .invalidBundledToken)
+        #expect(store.stored == nil)
+        #expect(store.calls.isEmpty)
+    }
+
+    @Test("an empty bundled token is still reported as no bundled token, not as invalid")
+    func emptyStaysNoBundledToken() async {
+        let result = await TokenSync.sync(bundled: "", store: FakeTokenStore(), log: LogRecorder().log)
+        #expect(result == .noBundledToken)
+    }
+
     @Test("a Keychain that can't be read is reported and nothing is written")
     func readFailure() async {
         let store = FakeTokenStore(token: tokenA)

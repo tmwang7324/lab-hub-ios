@@ -253,9 +253,47 @@ struct RefresherCantRefreshTests {
         #expect(outcome.problem == .unreadableFeed)
     }
 
+    @Test("a 200 for a stale feed with nothing current or upcoming is can't refresh with a stale-feed problem")
+    func staleFreshFetch() async throws {
+        let body = try Fixture.data("feed-2026-11-20")
+        let r = rig(script: [response(200, body: body, etag: "\"e\"")])
+        let outcome = await r.refresher.refresh(trigger: .foreground, at: ny("2026-11-22 12:00"))
+
+        #expect(outcome.moment == .cantRefresh)
+        #expect(outcome.problem == .feedStale)
+    }
+
+    @Test("a stale cached feed with nothing left and no fetch (clock tick) is can't refresh with a stale-feed problem")
+    func staleCacheOnClockTick() async throws {
+        let r = rig(cached: try cachedFeed())
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-22 12:00"))
+
+        #expect(outcome.moment == .cantRefresh)
+        #expect(outcome.problem == .feedStale)
+    }
+
+    @Test("a clock tick with nothing cached is can't refresh with no problem: the app holds the last one")
+    func clockTickWithoutCache() async {
+        let r = rig()
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: noon)
+
+        #expect(outcome.moment == .cantRefresh)
+        #expect(outcome.problem == nil)
+        #expect(r.transport.requestedETags.isEmpty)
+    }
+
+    @Test("a fetch problem is not replaced by the stale-feed problem")
+    func fetchProblemWins() async throws {
+        let r = rig(cached: try cachedFeed(), script: [.failure(FakeError.offline)])
+        let outcome = await r.refresher.refresh(trigger: .foreground, at: ny("2026-11-22 12:00"))
+
+        #expect(outcome.moment == .cantRefresh)
+        #expect(outcome.problem == .networkFailure)
+    }
+
     @Test("every refresh problem has a one-line message")
     func messages() {
-        let problems: [RefreshProblem] = [.tokenRejected, .notFound, .networkFailure, .unreadableFeed, .unexpectedResponse(status: 500)]
+        let problems: [RefreshProblem] = [.tokenRejected, .notFound, .networkFailure, .unreadableFeed, .feedStale, .unexpectedResponse(status: 500)]
         for problem in problems {
             #expect(!problem.message.isEmpty)
             #expect(!problem.message.contains("\n"))

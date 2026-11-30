@@ -30,11 +30,14 @@ public enum WidgetTimeline {
     ///   from when the phone fetched it. The feed turns stale just after 26 hours (`Feed.staleAfter`),
     ///   so that entry sits one second after `generated_at + 26 h`, where `isStale` is true.
     /// - No feed, or bytes that can't be decoded, give one Can't refresh entry at `now`.
-    /// - When there are more than `maxEntries`, the oldest are dropped first. A cap below one still
-    ///   keeps the newest entry.
+    /// - When there are more than `limit` entries, the entry at `now` is pinned (it is what the lock
+    ///   screen shows right now) and the oldest of the rest are dropped first, so the newest stay,
+    ///   including the stale instant. A `limit` below one counts as one: just the `now` entry.
+    ///
+    /// - Parameter limit: the most entries to return; defaults to `maxEntries`.
     ///
     /// Logs to `log` under `widget` (counts, never plan text).
-    public static func entries(feedData: Data?, at now: Date, maxEntries: Int = WidgetTimeline.maxEntries,
+    public static func entries(feedData: Data?, at now: Date, limit: Int = WidgetTimeline.maxEntries,
                                log: LabHubLog = .shared) -> [WidgetScheduleEntry] {
         guard let feedData else {
             log.warning(.widget, "no cached feed: one Can't refresh entry at \(now.formatted(.iso8601))")
@@ -64,11 +67,13 @@ public enum WidgetTimeline {
                                 moment: Moment.resolve(feed: feed, at: instant, log: instant == now ? log : quiet))
         }
 
-        let limit = max(maxEntries, 1)
-        let kept = Array(all.suffix(limit))
+        // `all` is sorted and every other instant is after `now`, so `all[0]` is the entry at `now`:
+        // keep it, then the newest `limit - 1` of the rest.
+        let limit = max(limit, 1)
+        let kept = [all[0]] + all.dropFirst().suffix(limit - 1)
         log.info(.widget, "schedule at \(now.formatted(.iso8601)): \(kept.count) entries, from \(kept.first!.date.formatted(.iso8601)) to \(kept.last!.date.formatted(.iso8601))")
         if all.count > kept.count {
-            log.warning(.widget, "schedule has \(all.count) entries but the cap is \(limit): dropped the \(all.count - kept.count) oldest")
+            log.warning(.widget, "schedule has \(all.count) entries but the cap is \(limit): kept the now entry and dropped the \(all.count - kept.count) oldest after it")
         }
         return kept
     }

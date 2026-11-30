@@ -16,6 +16,10 @@ public enum TokenSync {
         case unchanged
         /// The bundled token is empty (a config problem, not a sync problem); nothing was touched.
         case noBundledToken
+        /// The bundled token is a placeholder or malformed, as `AppConfig` judges it (still the example
+        /// value, no known prefix, too short, blank). Another config problem; the token store is not
+        /// touched, so a good stored token survives a build made with an unfilled `Secrets.xcconfig`.
+        case invalidBundledToken
         /// The token store could not be read or written; the stored token is as it was.
         case failed
     }
@@ -24,6 +28,10 @@ public enum TokenSync {
         guard !bundled.isEmpty else {
             log.error(.config, "token sync skipped: the bundled token is empty")
             return .noBundledToken
+        }
+        if let reason = invalidReason(of: bundled) {
+            log.error(.config, "token sync skipped: the bundled token is \(reason); the stored token is untouched")
+            return .invalidBundledToken
         }
 
         let stored: String?
@@ -52,6 +60,21 @@ public enum TokenSync {
         }
         log.info(.config, "token sync: no stored token; saved the bundled token (\(describe(bundled)))")
         return .saved
+    }
+
+    /// Why `AppConfig` would reject this as the GitHub token, in words safe for the log (never the value),
+    /// or `nil` when it is usable. Asks `AppConfig.validate` rather than repeating its rules; the quiet
+    /// log keeps its per-key lines (it also reports the other keys as missing) out of the output.
+    private static func invalidReason(of token: String) -> String? {
+        let quiet = LabHubLog(sinks: [])
+        let issue = AppConfig.validate([AppConfig.Key.githubToken.rawValue: token], log: quiet)
+            .first { $0.key == .githubToken }
+        switch issue?.reason {
+        case .missing: return "blank"
+        case .placeholder: return "still a placeholder"
+        case .malformed: return "malformed (\(describe(token)))"
+        case nil: return nil
+        }
     }
 
     /// A token for the log: that it is set, its length and its known prefix. Never the value.
