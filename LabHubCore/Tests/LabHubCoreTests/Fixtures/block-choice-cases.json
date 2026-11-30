@@ -1,0 +1,20 @@
+{
+  "about": "Which block is current or next, by time only. The same file lives in lab-hub-ios at LabHubCore/Tests/LabHubCoreTests/Fixtures/block-choice-cases.json and both copies must stay identical: Moment.resolve (Swift) and live_activity_tick.choose (Python) are both tested against it.",
+  "cases": [
+    {"fixture": "feed-2026-11-10", "at": "2026-11-09T21:45:00-05:00", "phase": "block", "block_id": "2026-11-09#5", "note": "overlap: first in feed order"},
+    {"fixture": "feed-2026-11-10", "at": "2026-11-10T00:10:00-05:00", "phase": "block", "block_id": "2026-11-09#7", "note": "yesterday's block past midnight"},
+    {"fixture": "feed-2026-11-10", "at": "2026-11-10T09:00:00-05:00", "phase": "waiting", "block_id": "2026-11-10#1"},
+    {"fixture": "feed-2026-11-10", "at": "2026-11-10T13:15:00-05:00", "phase": "block", "block_id": "2026-11-10#4", "note": "back to back: the end is not current, the start is"},
+    {"fixture": "feed-2026-11-10", "at": "2026-11-10T19:00:00-05:00", "phase": "waiting", "block_id": "2026-11-10#9"},
+    {"fixture": "feed-2026-11-10", "at": "2026-11-11T00:15:00-05:00", "phase": "block", "block_id": "2026-11-10#11"},
+    {"fixture": "feed-2026-11-10", "at": "2026-11-12T01:00:00-05:00", "phase": "cant_refresh", "block_id": null, "note": "stale and nothing left"},
+    {"fixture": "feed-2026-11-20", "at": "2026-11-19T18:00:00-05:00", "phase": "block", "block_id": "2026-11-19#4", "note": "a break"},
+    {"fixture": "feed-2026-11-20", "at": "2026-11-20T07:00:00-05:00", "phase": "waiting", "block_id": "2026-11-20#1"},
+    {"fixture": "feed-2026-11-20", "at": "2026-11-20T10:30:00-05:00", "phase": "waiting", "block_id": "2026-11-20#2", "note": "at the exact end of a block"},
+    {"fixture": "feed-2026-11-20", "at": "2026-11-20T11:40:00-05:00", "phase": "nothing_left", "block_id": null},
+    {"fixture": "feed-2026-11-23", "at": "2026-11-22T20:30:00-05:00", "phase": "waiting", "block_id": "2026-11-22#4"},
+    {"fixture": "feed-2026-11-23", "at": "2026-11-23T11:50:00-05:00", "phase": "block", "block_id": "2026-11-23#2"},
+    {"fixture": "feed-2026-11-23", "at": "2026-11-23T12:50:00-05:00", "phase": "waiting", "block_id": "2026-11-23#3"},
+    {"fixture": "feed-2026-11-23", "at": "2026-11-24T09:00:00-05:00", "phase": "cant_refresh", "block_id": null, "note": "27 hours old"}
+  ]
+}
