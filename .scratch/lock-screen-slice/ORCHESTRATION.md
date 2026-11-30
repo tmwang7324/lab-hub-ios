@@ -1,8 +1,8 @@
 # Orchestration: lock-screen-slice
 
 Spec: #8 (tickets #9–#23)
-Batch start SHA: <set at B1>
-Status: planned
+Batch start SHA: 3bfb796
+Status: running
 
 ## Rules for this batch
 
@@ -13,13 +13,13 @@ Status: planned
 
 ## Layers
 
-### Layer 0 (fixed point: )
+### Layer 0 (fixed point: 3bfb796)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #9 Contract: app-core protocols, Live Activity state, stand-ins | `LabHubCore/Package.swift`, `Sources/LabHubCore/Logging.swift`, `Sources/LabHubCore/Contracts.swift`, `Tests/LabHubCoreTests/ContractsTests.swift`, `Tests/LabHubCoreTests/Fakes.swift` | none | todo |
-| #10 Moment names its block | `Sources/LabHubCore/Moment.swift`, `Sources/labhub-moment/main.swift`, `Tests/LabHubCoreTests/{MomentTests,IntegrationTests,DiagnosticsTests,EndToEndTests}.swift` | none | todo |
-| #11 Vault: `[private]` in the feed; sanitizer learns `private` | vault `.github/scripts/build_feed.py` and its tests; `Scripts/sanitize_feed.py`, `Tests/LabHubCoreTests/FixtureLeakTests.swift` | none | todo (main session) |
-| #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | todo (main session) |
+| #9 Contract: app-core protocols, Live Activity state, stand-ins | `LabHubCore/Package.swift`, `Sources/LabHubCore/Logging.swift`, `Sources/LabHubCore/Contracts.swift`, `Tests/LabHubCoreTests/ContractsTests.swift`, `Tests/LabHubCoreTests/Fakes.swift` | none | done (`c17279b`), not reviewed |
+| #10 Moment names its block | `Sources/LabHubCore/Moment.swift`, `Sources/labhub-moment/main.swift`, `Tests/LabHubCoreTests/{MomentTests,IntegrationTests,DiagnosticsTests,EndToEndTests}.swift` | none | done (`875f8c0`), not reviewed |
+| #11 Vault: `[private]` in the feed; sanitizer learns `private` | vault `.github/scripts/build_feed.py` and its tests; `Scripts/sanitize_feed.py`, `Tests/LabHubCoreTests/FixtureLeakTests.swift` | none | done (vault `70b031b`, here `6e09e15`), not reviewed |
+| #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | done (vault `26027e5` + `005485b`, here `70ed840`), not reviewed; workflow disabled until #13 |
 | #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | todo (human) |
 
 ### Layer 1 (fixed point: )
@@ -50,4 +50,22 @@ Status: planned
 
 Paths without a prefix are under `LabHubCore/`.
 
+## Resume notes (2026-11-29)
+
+- **#12, vault:** committed in vault backup `26027e5` (auto, already pushed) and fix `005485b`. The `apns` import under `python3 -I` is fixed and tested, and a run with no tokens ends cleanly. `__pycache__` is untracked and gitignored, which is a vault `.gitignore` edit outside #12's owned files. 58 vault tests pass.
+- **#12, here:** `70ed840`, `BlockChoiceCasesTests.swift` and `Fixtures/block-choice-cases.json`, an identical copy of the vault's file. 156 Swift tests pass.
+- **#12, on GitHub:** the tick workflow went live through the auto-backup and failed 5 runs with the import bug. It is now **disabled** (`gh workflow disable "Live Activity tick" -R tmwang7324/Obsidian-Notes`), at the user's choice. Turn it back on with `gh workflow enable` after #13.
+- **Vault gotcha for CODEBASE.md:** the Obsidian git backup commits and pushes anything in the vault, including half-done work, within minutes.
+- **#12 choices to report at review:**
+  - `LA_PHONE_STATE` JSON is `{activity: running|none|dismissed|unknown, started_at, swipe_reportable}`. `unknown` only updates, so pushes never stack activities. `dismissed` sends nothing.
+  - Restart in the first tick of each 7 h window since `started_at`.
+  - The push-to-start attributes type is named `LabHubActivityAttributes` (#22 must match). It's sent with no alert.
+  - The sender uses the runner's `openssl` and `curl --http2`, with the config on stdin.
+- **#11 note:** it added `Scripts/test_sanitize_feed.py`, which is not in its owned list.
+- **Next:** B4 curate for Layer 0 (CODEBASE.md, mark #9–#12 on the tracker), then Layer 1 (#14–#16). #13 (the wizard) is still todo.
+- **2026-11-30:** Layer 0 curated (CODEBASE.md updated, #9–#12 closed). Layer 1 started.
+
 ## Review log
+
+### Layer 0
+Skipped at the user's request (2026-11-29), to save tokens. #9–#12 are unreviewed. If reviewed later: fixed point `3bfb796` here, and for the vault the parent of `70b031b`.
