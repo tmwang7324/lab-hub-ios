@@ -1,0 +1,284 @@
+// What the Live Activity does and shows after a refresh (spec #8, ADR 0003). Everything here is pure
+// except `LiveActivityPlanner`, which holds the swipe rule's memory and calls the controller.
+//
+// The content state holds a block id and times only. The view turns them into text with
+// `LiveActivityPlan.text(for:cachedFeed:)`, which gets the private rule from `Moment` (the only place
+// it lives). Logs go under `activity` and hold block ids, never plan text.
+
+import Foundation
+
+// MARK: - The plan
+
+public enum LiveActivityPlan {
+    /// What the view shows when the feed could not be refreshed. It points to the app.
+    public static let cantRefreshText = "Can't refresh. Open Lab Hub."
+
+    /// Content state for a Moment, or `nil` when nothing is left (the activity ends).
+    ///
+    /// `nextKind` is the kind of the block a `.waiting` Moment names, which the Moment does not carry.
+    /// Can't refresh names no block: the id is empty and both times are `instant` (as the vault Action does).
+    public static func contentState(for moment: Moment, nextKind: LiveActivityContentState.Kind = .work,
+                                    at instant: Date) -> LiveActivityContentState? {
+        switch moment {
+        case .inBlock(_, let id, let start, let end, _):
+            LiveActivityContentState(blockID: id, start: start, end: end, kind: .work, phase: .block)
+        case .inBreak(_, let id, let start, let end, _):
+            LiveActivityContentState(blockID: id, start: start, end: end, kind: .break, phase: .block)
+        case .waiting(_, let id, let start, let end, _):
+            LiveActivityContentState(blockID: id, start: start, end: end, kind: nextKind, phase: .waiting)
+        case .cantRefresh:
+            LiveActivityContentState(blockID: "", start: instant, end: instant, kind: .work, phase: .cantRefresh)
+        case .nothingLeft:
+            nil
+        }
+    }
+
+    /// Done, Failed and What happened? show for a work block only. They follow the content, not the
+    /// clock: once the block ends the view still holds its content until the next block's content
+    /// replaces it, so the buttons stay until then.
+    public static func showsButtons(for content: LiveActivityContentState) -> Bool {
+        content.kind == .work && content.phase == .block
+    }
+
+    /// Triggers that may start an activity: the app is on screen. A widget timeline runs in the
+    /// extension and a feed-changed push in the background, and neither can start one.
+    static func mayStart(on trigger: RefreshTrigger) -> Bool {
+        switch trigger {
+        case .appLaunch, .foreground, .pullToRefresh, .clockTick: true
+        case .widgetTimeline, .feedChangedPush: false
+        }
+    }
+
+    /// Triggers that end a swipe's suppression.
+    static func clearsSwipe(_ trigger: RefreshTrigger) -> Bool {
+        trigger == .appLaunch || trigger == .foreground
+    }
+
+    enum Step: Equatable {
+        case start(LiveActivityContentState)
+        case update(LiveActivityContentState)
+        case end
+        case none
+        case suppressed
+    }
+
+    /// The one decision: what to ask the controller for.
+    static func decide(content: LiveActivityContentState?, status: LiveActivityStatus,
+                       mayStart: Bool, suppressed: Bool) -> Step {
+        guard let content else {
+            if case .active = status { return .end }
+            return .none
+        }
+        if case .active(let current) = status {
+            return current == content ? .none : .update(content)
+        }
+        guard content.phase != .cantRefresh else { return .none }
+        if suppressed { return .suppressed }
+        return mayStart ? .start(content) : .none
+    }
+}
+
+// MARK: - Text lookup
+
+/// What the view shows for a content state, and whether the phone should fetch.
+public struct LiveActivityText: Equatable, Sendable {
+    public let text: String
+    /// The cached feed doesn't match the push, so the phone should fetch.
+    public let fetchRequested: Bool
+
+    public init(text: String, fetchRequested: Bool) {
+        self.text = text
+        self.fetchRequested = fetchRequested
+    }
+}
+
+extension LiveActivityPlan {
+    /// The text for a content state, from the cached feed bytes.
+    ///
+    /// A cached block with the same id and times gives its display text ("Busy" if private). Times that
+    /// differ, or a block that is missing, give "Block · until <end>" and ask for a fetch (ADR 0003).
+    public static func text(for content: LiveActivityContentState, cachedFeed: Data?,
+                            timeZone: TimeZone = .current, log: LabHubLog = .shared) -> LiveActivityText {
+        if content.phase == .cantRefresh {
+            return LiveActivityText(text: cantRefreshText, fetchRequested: false)
+        }
+        let fallback = LiveActivityText(text: "Block \u{00B7} until \(clock(content.end, in: timeZone))", fetchRequested: true)
+        guard let cachedFeed else {
+            log.info(.activity, "text for \(content.blockID): no cached feed; fallback, fetch requested")
+            return fallback
+        }
+        // At the block's own start it is current, so the Moment names it with the one private rule.
+        let quiet = LabHubLog(sinks: [])
+        guard let moment = try? Moment.resolve(feedData: cachedFeed, at: content.start, log: quiet) else {
+            log.warning(.activity, "text for \(content.blockID): the cached feed can't be read; fallback, fetch requested")
+            return fallback
+        }
+        let named: (text: String, id: String, start: Date, end: Date)?
+        switch moment {
+        case .inBlock(let t, let id, let s, let e, _), .inBreak(let t, let id, let s, let e, _), .waiting(let t, let id, let s, let e, _):
+            named = (t, id, s, e)
+        case .nothingLeft, .cantRefresh:
+            named = nil
+        }
+        guard let named, named.id == content.blockID else {
+            log.info(.activity, "text for \(content.blockID): not in the cached feed; fallback, fetch requested")
+            return fallback
+        }
+        guard named.start == content.start, named.end == content.end else {
+            log.info(.activity, "text for \(content.blockID): the cached times differ; fallback, fetch requested")
+            return fallback
+        }
+        log.info(.activity, "text for \(content.blockID): from the cached feed")
+        return LiveActivityText(text: named.text, fetchRequested: false)
+    }
+
+    /// `h:mm AM`, spelled out so the text doesn't change with the OS's spacing characters.
+    static func clock(_ date: Date, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let hour = parts.hour ?? 0
+        let hour12 = hour % 12 == 0 ? 12 : hour % 12
+        return "\(hour12):\(String(format: "%02d", parts.minute ?? 0)) \(hour < 12 ? "AM" : "PM")"
+    }
+}
+
+// MARK: - Phone state for the vault Action
+
+/// What the phone reports to the vault's Action (`LA_PHONE_STATE`, written by #19):
+/// `{activity, started_at, swipe_reportable}`.
+public struct LiveActivityPhoneState: Equatable, Sendable {
+    public enum Activity: String, CaseIterable, Sendable {
+        case running, none, dismissed, unknown
+    }
+
+    public let activity: Activity
+    /// When the running activity started, if the app knows. Without it the Action plans no restart.
+    public let startedAt: Date?
+    /// Whether this phone can tell a swipe from an ended activity. When `false` the Action treats
+    /// `dismissed` as `none`.
+    public let swipeReportable: Bool
+
+    public init(activity: Activity, startedAt: Date?, swipeReportable: Bool) {
+        self.activity = activity
+        self.startedAt = startedAt
+        self.swipeReportable = swipeReportable
+    }
+
+    /// The JSON the Action reads. `started_at` is ISO 8601 with a numeric UTC offset (never `Z`),
+    /// because the Action drops a time without an offset. New York by default, like the vault.
+    public func jsonData(timeZone: TimeZone = TimeZone(identifier: "America/New_York") ?? .current) -> Data {
+        let started: Any = startedAt.map { Self.text($0, in: timeZone) } ?? NSNull()
+        let object: [String: Any] = ["activity": activity.rawValue, "started_at": started, "swipe_reportable": swipeReportable]
+        // Safe: strings, a bool and null always serialise.
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    private static func text(_ date: Date, in zone: TimeZone) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = zone
+        let text = formatter.string(from: date)
+        return text.hasSuffix("Z") ? String(text.dropLast()) + "+00:00" : text
+    }
+}
+
+// MARK: - The planner
+
+/// What one refresh did to the Live Activity.
+public struct LiveActivityOutcome: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        case started, updated, ended
+        /// Nothing needed doing.
+        case unchanged
+        /// A start was due but a swipe suppresses it until the next launch or foreground.
+        case suppressed
+        /// The controller threw.
+        case failed
+    }
+
+    /// What the activity should show, or `nil` when nothing is left.
+    public let content: LiveActivityContentState?
+    public let action: Action
+    public let showsButtons: Bool
+    /// For #19 to write to the vault's `LA_PHONE_STATE`.
+    public let phoneState: LiveActivityPhoneState
+}
+
+/// Decides and performs the Live Activity calls after each refresh. It remembers a swipe, and when it
+/// started the activity (the app should persist `startedAt` across launches and pass it back in).
+public actor LiveActivityPlanner {
+    private let controller: any LiveActivityController
+    private let swipeReportable: Bool
+    private let log: LabHubLog
+    private var startedAt: Date?
+    private var suppressed = false
+
+    public init(controller: any LiveActivityController, swipeReportable: Bool = false,
+                startedAt: Date? = nil, log: LabHubLog = .shared) {
+        self.controller = controller
+        self.swipeReportable = swipeReportable
+        self.startedAt = startedAt
+        self.log = log
+    }
+
+    public func plan(moment: Moment, nextKind: LiveActivityContentState.Kind = .work,
+                     trigger: RefreshTrigger, at instant: Date) async -> LiveActivityOutcome {
+        if LiveActivityPlan.clearsSwipe(trigger) { suppressed = false }
+        let status = await controller.status()
+        switch status {
+        case .dismissed:
+            if !LiveActivityPlan.clearsSwipe(trigger) { suppressed = true }
+            startedAt = nil
+        case .active: suppressed = false
+        case .none: startedAt = nil
+        }
+
+        let content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
+        let step = LiveActivityPlan.decide(content: content, status: status,
+                                           mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: suppressed)
+        var action = LiveActivityOutcome.Action.unchanged
+        var running: Bool = { if case .active = status { true } else { false } }()
+
+        switch step {
+        case .start(let c):
+            do {
+                try await controller.start(c)
+                startedAt = instant
+                running = true
+                action = .started
+                log.info(.activity, "started for \(c.blockID) (\(c.phase.rawValue))")
+            } catch {
+                action = .failed
+                log.error(.activity, "start for \(c.blockID) failed (\(type(of: error)))")
+            }
+        case .update(let c):
+            do {
+                try await controller.update(c)
+                action = .updated
+                log.info(.activity, "updated to \(c.blockID) (\(c.phase.rawValue))")
+            } catch {
+                action = .failed
+                log.error(.activity, "update to \(c.blockID) failed (\(type(of: error)))")
+            }
+        case .end:
+            await controller.end()
+            startedAt = nil
+            running = false
+            action = .ended
+            log.info(.activity, "ended: nothing left")
+        case .suppressed:
+            action = .suppressed
+            log.info(.activity, "start suppressed: dismissed since the app last opened")
+        case .none:
+            log.debug(.activity, "no change")
+        }
+
+        let activity: LiveActivityPhoneState.Activity = running ? .running : (suppressed ? .dismissed : .none)
+        return LiveActivityOutcome(
+            content: content,
+            action: action,
+            showsButtons: content.map(LiveActivityPlan.showsButtons(for:)) ?? false,
+            phoneState: LiveActivityPhoneState(activity: activity, startedAt: running ? startedAt : nil,
+                                               swipeReportable: swipeReportable))
+    }
+}

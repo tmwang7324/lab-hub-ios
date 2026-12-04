@@ -88,8 +88,13 @@ public struct RefreshOutcome: Equatable, Sendable {
     public let cacheAge: TimeInterval?
     /// When the GitHub token stops working, from the last response's header, if it said. No warning UI yet.
     public let tokenExpiry: Date?
+    /// What the refresh did to the Live Activity, and the phone state for the vault Action. `nil` when the
+    /// refresher has no Live Activity (the widget's).
+    public let liveActivity: LiveActivityOutcome?
 
-    public init(moment: Moment, problem: RefreshProblem?, cacheAge: TimeInterval?, tokenExpiry: Date?) {
+    public init(moment: Moment, problem: RefreshProblem?, cacheAge: TimeInterval?, tokenExpiry: Date?,
+                liveActivity: LiveActivityOutcome? = nil) {
+        self.liveActivity = liveActivity
         self.moment = moment
         self.problem = problem
         self.cacheAge = cacheAge
@@ -109,11 +114,22 @@ public struct Refresher: Sendable {
     private let transport: any FeedTransport
     private let store: any FeedStore
     private let log: LabHubLog
+    private let liveActivity: LiveActivityPlanner?
 
-    public init(transport: any FeedTransport, store: any FeedStore, log: LabHubLog = .shared) {
+    /// `liveActivity` is the app's planner; the widget passes none and gets no Live Activity outcome.
+    public init(transport: any FeedTransport, store: any FeedStore, liveActivity: LiveActivityPlanner? = nil,
+                log: LabHubLog = .shared) {
         self.transport = transport
         self.store = store
+        self.liveActivity = liveActivity
         self.log = log
+    }
+
+    /// The text for a Live Activity content state, looked up in the cached feed. When
+    /// `fetchRequested` is set the caller should refresh (the cached times don't match the push).
+    public func liveActivityText(for content: LiveActivityContentState, timeZone: TimeZone = .current) async -> LiveActivityText {
+        let cached = try? await store.load()
+        return LiveActivityPlan.text(for: content, cachedFeed: cached?.body, timeZone: timeZone, log: log)
     }
 
     public func refresh(trigger: RefreshTrigger, at instant: Date) async -> RefreshOutcome {
@@ -165,10 +181,25 @@ public struct Refresher: Sendable {
         }
 
         let moment = moment(fresh: freshFeed, cached: cached, problem: &problem, at: instant)
+        var activity: LiveActivityOutcome?
+        if let planner = liveActivity {
+            activity = await planner.plan(moment: moment,
+                                          nextKind: waitingKind(of: moment, fresh: freshFeed, cached: cached),
+                                          trigger: trigger, at: instant)
+        }
         return RefreshOutcome(moment: moment,
                               problem: problem,
                               cacheAge: cached.map { instant.timeIntervalSince($0.fetchedAt) },
-                              tokenExpiry: tokenExpiry)
+                              tokenExpiry: tokenExpiry,
+                              liveActivity: activity)
+    }
+
+    /// The kind of the block a waiting Moment names (the Moment doesn't carry it). Work if it can't be found.
+    private func waitingKind(of moment: Moment, fresh: Feed?, cached: CachedFeed?) -> LiveActivityContentState.Kind {
+        guard case .waiting(_, let id, _, _, _) = moment else { return .work }
+        let feed = fresh ?? cached.flatMap { try? Feed.decode($0.body, log: LabHubLog(sinks: [])) }
+        let block = feed?.plans.flatMap(\.blocks).first { $0.id == id }
+        return block.flatMap { LiveActivityContentState.Kind(rawValue: $0.kind.rawValue) } ?? .work
     }
 
     /// The cached feed, or `nil` when there is none or it can't be read (logged either way).
