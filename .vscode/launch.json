@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:lab-hub-ios}/LabHubCore",
+            "name": "Debug labhub-moment (LabHubCore)",
+            "target": "labhub-moment",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug labhub-moment (LabHubCore)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:lab-hub-ios}/LabHubCore",
+            "name": "Release labhub-moment (LabHubCore)",
+            "target": "labhub-moment",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release labhub-moment (LabHubCore)"
+        }
+    ]
+}
