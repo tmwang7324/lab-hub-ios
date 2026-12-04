@@ -92,6 +92,16 @@ struct LiveActivityContentTests {
         #expect(r.changes == [.update(content)])
     }
 
+    @Test("two refreshes in a row with can't refresh showing make no controller call")
+    func cantRefreshHoldsQuietly() async throws {
+        var shown = block1
+        shown.phase = .cantRefresh
+        let r = try rig(status: .active(shown))
+        _ = await r.refresher.refresh(trigger: .clockTick, at: wayTooLate)
+        _ = await r.refresher.refresh(trigger: .clockTick, at: wayTooLate.addingTimeInterval(60))
+        #expect(r.changes.isEmpty)
+    }
+
     @Test("nothing left has no content and ends a running activity")
     func nothingLeftEnds() async throws {
         let r = try rig(status: .active(block1))
@@ -267,7 +277,7 @@ struct LiveActivityTextTests {
     private let zone = TimeZone(identifier: "America/New_York")!
 
     private func lookup(_ content: LiveActivityContentState, feed: Data?) -> LiveActivityText {
-        LiveActivityPlan.text(for: content, cachedFeed: feed, timeZone: zone, log: LogRecorder().log)
+        LiveActivityPlan.text(for: content, cachedFeed: feed, at: inBlock1, timeZone: zone, log: LogRecorder().log)
     }
 
     @Test("a cached block with the same id and times gives its text, with no fetch")
@@ -360,6 +370,43 @@ struct LiveActivityTextTests {
         #expect(await r.refresher.liveActivityText(for: moved, timeZone: zone).fetchRequested)
     }
 
+    @Test("a stale cache gives isStale true with the text intact, judged at the given instant")
+    func staleCacheMarksStale() throws {
+        let feed = try Fixture.data("feed-2026-11-20")
+        let stale = LiveActivityPlan.text(for: block1, cachedFeed: feed, at: wayTooLate, timeZone: zone, log: LogRecorder().log)
+        #expect(stale == LiveActivityText(text: "Task 1", fetchRequested: false, isStale: true))
+        let fresh = LiveActivityPlan.text(for: block1, cachedFeed: feed, at: inBlock1, timeZone: zone, log: LogRecorder().log)
+        #expect(fresh == LiveActivityText(text: "Task 1", fetchRequested: false, isStale: false))
+        #expect(!fresh.isStale)
+    }
+
+    @Test("the fallback also says when the cache is stale")
+    func staleFallback() throws {
+        let unknown = LiveActivityContentState(blockID: "2026-11-20#9", start: ny("2026-11-20 13:00"),
+                                               end: ny("2026-11-20 14:15"), kind: .work, phase: .block)
+        let result = LiveActivityPlan.text(for: unknown, cachedFeed: try Fixture.data("feed-2026-11-20"), at: wayTooLate,
+                                           timeZone: zone, log: LogRecorder().log)
+        #expect(result.fetchRequested)
+        #expect(result.isStale)
+    }
+
+    @Test("the refresher passes the instant on, so the view's lookup can mark a stale block")
+    func refresherStaleLookup() async throws {
+        let r = try rig()
+        #expect(await r.refresher.liveActivityText(for: block1, at: wayTooLate, timeZone: zone).isStale)
+        #expect(await !r.refresher.liveActivityText(for: block1, at: inBlock1, timeZone: zone).isStale)
+    }
+
+    @Test("the refresher logs a cache read error under cache and falls back")
+    func refresherLogsCacheError() async throws {
+        struct Boom: Error {}
+        let r = try rig()
+        r.store.loadError = Boom()
+        let result = await r.refresher.liveActivityText(for: block1, at: inBlock1, timeZone: zone)
+        #expect(result.fetchRequested)
+        #expect(!r.recorder.messages(.error, .cache).isEmpty)
+    }
+
     @Test("a lookup logs the block id and the outcome, never plan text")
     func lookupLogsNoPlanText() throws {
         let feed = try Fixture.mutatedFirstBlock("feed-2026-11-20") { $0["task"] = planMarker }
@@ -417,6 +464,25 @@ struct LiveActivitySwipeTests {
         let r = try rig(status: .dismissed, swipeReportable: true)
         _ = await r.refresher.refresh(trigger: .appLaunch, at: inBlock1)
         #expect(r.changes == [.start(block1)])
+    }
+
+    @Test("a launch that had nothing to start has acknowledged the swipe: a later refresh starts")
+    func acknowledgedDismissalDoesNotRearm() async throws {
+        let r = try rig(status: .dismissed, swipeReportable: true)
+        _ = await r.refresher.refresh(trigger: .appLaunch, at: wayTooLate)
+        _ = await r.refresher.refresh(trigger: .pullToRefresh, at: inBlock1)
+        #expect(r.changes == [.start(block1)])
+    }
+
+    @Test("a new dismissal after the activity ran again suppresses once more")
+    func newDismissalSuppressesAfterAcknowledgement() async throws {
+        let r = try rig(status: .dismissed, swipeReportable: true)
+        _ = await r.refresher.refresh(trigger: .appLaunch, at: wayTooLate)
+        r.controller.currentStatus = .active(block1)
+        _ = await r.refresher.refresh(trigger: .clockTick, at: inBlock1)
+        r.controller.currentStatus = .dismissed
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:05"))
+        #expect(outcome.liveActivity?.action == .suppressed)
     }
 
     @Test("a dismissed activity is never updated or ended by a refresh")
