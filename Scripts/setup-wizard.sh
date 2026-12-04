@@ -199,10 +199,11 @@ KEYS=(APPLE_TEAM_ID APP_BUNDLE_ID APP_GROUP_ID KEYCHAIN_ACCESS_GROUP GITHUB_TOKE
 ok()   { printf '  %s✓%s %s\n' "$GREEN" "$RESET" "$1"; }
 bad()  { printf '  %s✗%s %s\n' "$RED" "$RESET" "$1"; }
 
-# xc_get KEY: the value of KEY in Secrets.xcconfig ("KEY = value"), trimmed.
+# xc_get KEY: the value of KEY in Secrets.xcconfig ("KEY = value"), trimmed. Like AppConfig.parseXCConfig,
+# everything from "//" on is a comment, so the script judges the same text the app sees.
 xc_get() {
   [[ -f "$SECRETS" ]] || return 0
-  grep -E "^[[:space:]]*$1[[:space:]]*=" "$SECRETS" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]+$//'
+  grep -E "^[[:space:]]*$1[[:space:]]*=" "$SECRETS" | tail -n1 | sed -E 's#//.*$##; s/^[^=]*=[[:space:]]*//; s/[[:space:]]+$//'
 }
 
 # xc_set KEY VALUE: replace KEY's line in Secrets.xcconfig, or append it. The value is never printed.
@@ -217,7 +218,9 @@ xc_set() {
   printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$SECRETS"
 }
 
-# check_value KEY VALUE: mirrors LabHubCore's AppConfig.validate. Prints "" if usable, else the reason.
+# check_value KEY VALUE: a copy of the rules in LabHubCore's AppConfig.validate (isPlaceholder and
+# isWellFormed in LabHubCore/Sources/LabHubCore/AppConfig.swift). Change both together. Prints "" if
+# usable, else the reason. The app logs the same check under "config" when it runs.
 check_value() {
   local key="$1" v="$2"
   [[ -z "$v" ]] && { echo "missing"; return; }
@@ -299,8 +302,12 @@ if (( ${#missing[@]} )); then
                    if [[ -f "$p8" ]] && gh secret set APNS_KEY_P8 < "$p8" >/dev/null 2>&1; then ok "set APNS_KEY_P8 (read from the file)"
                    else SKIPPED+=("gh secret set APNS_KEY_P8 -R $VAULT_REPO < key.p8"); fi ;;
       APNS_KEY_ID)  ask v "Key ID:"; set_secret APNS_KEY_ID "$v" ;;
-      APNS_TEAM_ID) set_secret APNS_TEAM_ID "$(xc_get APPLE_TEAM_ID)" ;;
-      APNS_TOPIC)   set_secret APNS_TOPIC "$(xc_get APP_BUNDLE_ID)" ;;
+      APNS_TEAM_ID|APNS_TOPIC)
+        [[ "$s" == APNS_TEAM_ID ]] && from=APPLE_TEAM_ID || from=APP_BUNDLE_ID
+        v=$(xc_get "$from")
+        # Never push a placeholder as a secret: APNs would fail later with a hard-to-trace error.
+        if [[ -z "$(check_value "$from" "$v")" ]]; then set_secret "$s" "$v"
+        else bad "$s not set: $from in $SECRETS is not usable yet (stage 3)"; SKIPPED+=("$s (fix $from first)"); fi ;;
     esac
   done
 fi
@@ -350,8 +357,8 @@ confirm "The app runs on the phone?" || SKIPPED+=("build and run on the iPhone")
 
 # ── 8 ────────────────────────────────────────────────────────────────────
 stage "Push tokens: the manual path"
-say "The app writes its push tokens to the vault's variables itself (#19). If that fails:"
-step "In the app's Config section, tap Copy next to the token."
+say "Once #19 is built, the app writes its push tokens to the vault's variables itself. If that fails:"
+step "In the app's Config section, tap Copy next to the token (the Copy buttons arrive with #19)."
 step "Run the command shown there, for example:"
 note "  pbpaste | gh variable set APNS_DEVICE_TOKEN -R $VAULT_REPO"
 note "  also LA_PUSH_TO_START_TOKEN, LA_UPDATE_TOKEN and LA_PHONE_STATE"
