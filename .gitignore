@@ -9,8 +9,9 @@ xcuserdata/
 # XcodeGen output (regenerate with `xcodegen`)
 *.xcodeproj/
 
-# Secrets (read-only GitHub token etc.)
-Config/Secrets.xcconfig
+# Secrets (read-only GitHub token etc.): a Secrets.xcconfig at any path, never the example
+**/Secrets.xcconfig
+Secrets.xcconfig
 
 # Generated code explainers (local only)
 explanations/

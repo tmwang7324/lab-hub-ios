@@ -1,0 +1,36 @@
+// Everything the one app screen shows, as plain values, so every view can be previewed without a model,
+// a network or a Keychain.
+
+import Foundation
+import LabHubCore
+
+/// One line of the Config section: a Secrets.xcconfig key and whether `AppConfig.validate` accepted it.
+/// It never holds a value, so the token cannot reach the screen through it.
+struct ConfigRow: Identifiable, Equatable {
+    let key: AppConfig.Key
+    /// `nil` when the value is usable.
+    let issue: AppConfig.Issue.Reason?
+
+    var id: String { key.rawValue }
+}
+
+struct ScreenState: Equatable {
+    var moment: Moment
+    /// The last refresh problem. A clock tick that finds none leaves it as it was (see `AppModel`).
+    var problem: RefreshProblem?
+    /// Seconds since the cached feed's body last changed; `nil` when nothing is cached.
+    var cacheAge: TimeInterval?
+    var cachePath: String
+    var config: [ConfigRow]
+    /// `false` until the first refresh has answered.
+    var hasRefreshed: Bool
+
+    static let initial = ScreenState(moment: .cantRefresh, problem: nil, cacheAge: nil, cachePath: "", config: [], hasRefreshed: false)
+
+    /// Rows for every key: the ones `issues` names carry their reason, the rest are fine.
+    static func configRows(from issues: [AppConfig.Issue]) -> [ConfigRow] {
+        AppConfig.Key.allCases.map { key in
+            ConfigRow(key: key, issue: issues.first { $0.key == key }?.reason)
+        }
+    }
+}
