@@ -127,9 +127,11 @@ public struct Refresher: Sendable {
 
     /// The text for a Live Activity content state, looked up in the cached feed. When
     /// `fetchRequested` is set the caller should refresh (the cached times don't match the push).
-    public func liveActivityText(for content: LiveActivityContentState, timeZone: TimeZone = .current) async -> LiveActivityText {
-        let cached = try? await store.load()
-        return LiveActivityPlan.text(for: content, cachedFeed: cached?.body, timeZone: timeZone, log: log)
+    /// `instant` is when the view is drawn; it decides `isStale`.
+    public func liveActivityText(for content: LiveActivityContentState, at instant: Date = Date(),
+                                 timeZone: TimeZone = .current) async -> LiveActivityText {
+        let cached = await loadCache(at: instant)
+        return LiveActivityPlan.text(for: content, cachedFeed: cached?.body, at: instant, timeZone: timeZone, log: log)
     }
 
     public func refresh(trigger: RefreshTrigger, at instant: Date) async -> RefreshOutcome {

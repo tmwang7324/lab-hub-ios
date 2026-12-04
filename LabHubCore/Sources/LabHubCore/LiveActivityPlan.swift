@@ -16,7 +16,9 @@ public enum LiveActivityPlan {
     /// Content state for a Moment, or `nil` when nothing is left (the activity ends).
     ///
     /// `nextKind` is the kind of the block a `.waiting` Moment names, which the Moment does not carry.
-    /// Can't refresh names no block: the id is empty and both times are `instant` (as the vault Action does).
+    /// Can't refresh names no block here: the id is empty and both times are `instant`. The vault
+    /// Action's own push names the last ended block when there is one, so the two differ; `decide`
+    /// therefore compares phase only for can't refresh and never updates between them.
     public static func contentState(for moment: Moment, nextKind: LiveActivityContentState.Kind = .work,
                                     at instant: Date) -> LiveActivityContentState? {
         switch moment {
@@ -70,6 +72,9 @@ public enum LiveActivityPlan {
             return .none
         }
         if case .active(let current) = status {
+            // A running can't-refresh activity already shows it. Its id and times (the vault's last ended
+            // block, or this plan's refresh instant) would otherwise differ on every tick.
+            if content.phase == .cantRefresh, current.phase == .cantRefresh { return .none }
             return current == content ? .none : .update(content)
         }
         guard content.phase != .cantRefresh else { return .none }
@@ -85,10 +90,14 @@ public struct LiveActivityText: Equatable, Sendable {
     public let text: String
     /// The cached feed doesn't match the push, so the phone should fetch.
     public let fetchRequested: Bool
+    /// The cached feed is stale at the instant the caller asked about (CONTEXT.md, Stale feed), so the
+    /// view can mark the block. `false` when there is no readable cached feed.
+    public let isStale: Bool
 
-    public init(text: String, fetchRequested: Bool) {
+    public init(text: String, fetchRequested: Bool, isStale: Bool = false) {
         self.text = text
         self.fetchRequested = fetchRequested
+        self.isStale = isStale
     }
 }
 
@@ -97,22 +106,28 @@ extension LiveActivityPlan {
     ///
     /// A cached block with the same id and times gives its display text ("Busy" if private). Times that
     /// differ, or a block that is missing, give "Block · until <end>" and ask for a fetch (ADR 0003).
-    public static func text(for content: LiveActivityContentState, cachedFeed: Data?,
+    ///
+    /// `instant` is when the view is drawn: staleness is judged then, while the block is found at its own start.
+    public static func text(for content: LiveActivityContentState, cachedFeed: Data?, at instant: Date = Date(),
                             timeZone: TimeZone = .current, log: LabHubLog = .shared) -> LiveActivityText {
         if content.phase == .cantRefresh {
             return LiveActivityText(text: cantRefreshText, fetchRequested: false)
         }
-        let fallback = LiveActivityText(text: "Block \u{00B7} until \(clock(content.end, in: timeZone))", fetchRequested: true)
+        let fallbackText = "Block \u{00B7} until \(clock(content.end, in: timeZone))"
+        var fallback = LiveActivityText(text: fallbackText, fetchRequested: true)
         guard let cachedFeed else {
             log.info(.activity, "text for \(content.blockID): no cached feed; fallback, fetch requested")
             return fallback
         }
         // At the block's own start it is current, so the Moment names it with the one private rule.
         let quiet = LabHubLog(sinks: [])
-        guard let moment = try? Moment.resolve(feedData: cachedFeed, at: content.start, log: quiet) else {
+        guard let feed = try? Feed.decode(cachedFeed, log: quiet) else {
             log.warning(.activity, "text for \(content.blockID): the cached feed can't be read; fallback, fetch requested")
             return fallback
         }
+        let isStale = feed.isStale(at: instant)
+        let moment = Moment.resolve(feed: feed, at: content.start, log: quiet)
+        fallback = LiveActivityText(text: fallbackText, fetchRequested: true, isStale: isStale)
         let named: (text: String, id: String, start: Date, end: Date)?
         switch moment {
         case .inBlock(let t, let id, let s, let e, _), .inBreak(let t, let id, let s, let e, _), .waiting(let t, let id, let s, let e, _):
@@ -129,7 +144,7 @@ extension LiveActivityPlan {
             return fallback
         }
         log.info(.activity, "text for \(content.blockID): from the cached feed")
-        return LiveActivityText(text: named.text, fetchRequested: false)
+        return LiveActivityText(text: named.text, fetchRequested: false, isStale: isStale)
     }
 
     /// `h:mm AM`, spelled out so the text doesn't change with the OS's spacing characters.
@@ -212,6 +227,8 @@ public actor LiveActivityPlanner {
     private let log: LabHubLog
     private var startedAt: Date?
     private var suppressed = false
+    /// A launch or foreground has seen the current dismissal, so it no longer counts as a new swipe.
+    private var dismissalAcknowledged = false
 
     public init(controller: any LiveActivityController, swipeReportable: Bool = false,
                 startedAt: Date? = nil, log: LabHubLog = .shared) {
@@ -227,10 +244,18 @@ public actor LiveActivityPlanner {
         let status = await controller.status()
         switch status {
         case .dismissed:
-            if !LiveActivityPlan.clearsSwipe(trigger) { suppressed = true }
+            if LiveActivityPlan.clearsSwipe(trigger) {
+                dismissalAcknowledged = true
+            } else if !dismissalAcknowledged {
+                suppressed = true
+            }
             startedAt = nil
-        case .active: suppressed = false
-        case .none: startedAt = nil
+        case .active:
+            suppressed = false
+            dismissalAcknowledged = false
+        case .none:
+            startedAt = nil
+            dismissalAcknowledged = false
         }
 
         let content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
