@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Hub: the Moment, finished (tickets #4 to #7)</title>
+<style>
+  :root { --bg:#fbfaf7; --ink:#1d2330; --mute:#5b6577; --line:#dcd8cf; --blue:#2f5fd0; --green:#1f7a4d; --red:#b3372d; --amber:#a26a00; --code:#f1efe8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 780px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { font-size: 1.9rem; line-height:1.2; margin: .2em 0 .3em; }
+  h2 { font-size: 1.4rem; margin-top: 2.4em; border-top: 2px solid var(--line); padding-top: .8em; }
+  h3 { font-size: 1.1rem; margin-top: 1.8em; }
+  .sub { color: var(--mute); }
+  nav { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 10px 18px; margin: 18px 0; }
+  nav ol { margin: 4px 0; padding-left: 20px; }
+  a { color: var(--blue); }
+  pre { background: var(--code); border:1px solid var(--line); border-radius:8px; padding: 12px 14px; overflow-x:auto; white-space: pre; font-size: .85rem; line-height: 1.5; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  p code, li code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: .88em; }
+  .callout { border-left: 4px solid var(--blue); background:#fff; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 14px 0; }
+  .callout.swift { border-color: #e0662b; }
+  .callout.warn { border-color: var(--red); }
+  .callout b.t { display:block; font-size:.75rem; letter-spacing:.06em; text-transform: uppercase; color: var(--mute); margin-bottom: 2px; }
+  details { background:#fff; border:1px solid var(--line); border-radius:8px; padding: 8px 14px; margin: 14px 0; }
+  summary { cursor:pointer; font-weight:600; }
+  table { border-collapse: collapse; width:100%; font-size:.92rem; margin: 12px 0; }
+  th, td { border:1px solid var(--line); padding: 6px 9px; text-align:left; vertical-align: top; }
+  th { background:#f3f1ea; }
+
+  /* timeline diagram */
+  .tl { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 14px; margin: 16px 0; overflow-x:auto; }
+  .tl .axis { position:relative; height: 120px; min-width: 560px; }
+  .tl .blk { position:absolute; top: 34px; height: 34px; border-radius:6px; color:#fff; font-size:.75rem; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+  .tl .work { background: var(--blue); }
+  .tl .brk { background: #7a8a3a; }
+  .tl .gap { position:absolute; top: 34px; height:34px; border:1px dashed var(--mute); border-radius:6px; color:var(--mute); font-size:.72rem; display:flex; align-items:center; justify-content:center; }
+  .tl .tick { position:absolute; top: 76px; font-size:.7rem; color:var(--mute); transform: translateX(-50%); }
+  .tl .probe { position:absolute; top: 6px; width:2px; height: 66px; background: var(--red); }
+  .tl .probe span { position:absolute; top:-2px; left: 5px; font-size:.7rem; color: var(--red); white-space:nowrap; }
+  .legend { font-size:.85rem; color: var(--mute); margin-top: 4px; }
+
+  .flow { display:flex; flex-wrap:wrap; align-items:center; gap: 8px; margin: 14px 0; }
+  .flow .box { background:#fff; border:1px solid var(--line); border-radius:8px; padding: 8px 12px; font-size:.88rem; }
+  .flow .box small { display:block; color: var(--mute); }
+  .flow .arrow { color: var(--mute); font-size: 1.2rem; }
+  .flow .out { border-color: var(--green); }
+  .flow .bad { border-color: var(--red); }
+
+  .q { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 12px 16px; margin: 16px 0; }
+  .q p.qt { font-weight:600; margin: 0 0 8px; }
+  .q button { display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:8px; padding: 8px 12px; margin: 6px 0; font: inherit; cursor:pointer; }
+  .q button:hover:not(:disabled) { border-color: var(--blue); }
+  .q button.right { border-color: var(--green); background:#e8f5ee; }
+  .q button.wrong { border-color: var(--red); background:#fbeae8; }
+  .q .why { display:none; margin-top: 8px; font-size:.92rem; color: var(--ink); }
+  .rep { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 4px 16px 10px; margin: 14px 0; }
+  .tag { display:inline-block; font-size:.72rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; border-radius:4px; padding:1px 6px; margin-right:6px; }
+  .tag.fixed { background:#e8f5ee; color: var(--green); }
+  .tag.left { background:#f6efdc; color: var(--amber); }
+  .tag.note { background:#e9eefb; color: var(--blue); }
+  .ref { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:.8em; background:#e9eefb; border-radius:4px; padding:0 4px; text-decoration:none; white-space:nowrap; }
+  .srcname { font: .75rem ui-monospace, Menlo, monospace; color: var(--mute); margin: 12px 0 -6px; }
+  pre.src { font-size:.8rem; }
+  pre.src .ln { display:inline-block; width:2.6em; color:#9aa3b2; user-select:none; margin-right:.6em; text-align:right; }
+  #score { font-weight:600; }
+</style>
+<style>
+  .demo { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:16px 0; }
+  .demo .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:8px 0; }
+  .demo label { font-size:.88rem; }
+  .demo .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .demo .seg button { border:0; background:#fff; padding:6px 10px; font:inherit; font-size:.85rem; cursor:pointer; border-right:1px solid var(--line); }
+  .demo .seg button:last-child { border-right:0; }
+  .demo .seg button.on { background:var(--blue); color:#fff; }
+  .demo .btn { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; font:inherit; font-size:.85rem; cursor:pointer; }
+  .demo .btn.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .demo input[type=range] { width:100%; }
+  .dtl { position:relative; height:104px; min-width:520px; margin-top:6px; }
+  .dtl .b { position:absolute; top:30px; height:34px; border-radius:6px; color:#fff; font-size:.72rem; display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; }
+  .dtl .b.work { background:var(--blue); } .dtl .b.brk { background:#7a8a3a; }
+  .dtl .b.cur { outline:3px solid #f2a900; }
+  .dtl .b.priv { background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.25) 0 6px,transparent 6px 12px); }
+  .dtl .now { position:absolute; top:6px; width:2px; height:70px; background:var(--red); }
+  .dtl .now span { position:absolute; top:-4px; left:4px; font-size:.72rem; color:var(--red); white-space:nowrap; background:#fff; }
+  .dtl .hr { position:absolute; top:80px; font-size:.68rem; color:var(--mute); transform:translateX(-50%); }
+  .dtl .tick { position:absolute; top:70px; width:1px; height:8px; background:#6b7a99; }
+  .dtl .tick.last { background:var(--green); height:12px; width:2px; top:66px; }
+  .dtl .lbl { position:absolute; top:92px; font-size:.68rem; color:var(--mute); }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:10px; }
+  @media (max-width:560px) { .cards { grid-template-columns:1fr; } }
+  .lock { background:#1d2330; color:#fff; border-radius:14px; padding:12px 14px; min-height:92px; border:3px solid transparent; }
+  .lock h4 { margin:0 0 4px; font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:#aab4c8; font-weight:600; }
+  .lock .big { font-size:1.15rem; font-weight:600; }
+  .lock .small { font-size:.82rem; color:#c9d2e3; margin-top:2px; }
+  .lock.diff { border-color:var(--red); }
+  .lock .badge { display:inline-block; margin-top:6px; font-size:.72rem; background:var(--red); color:#fff; border-radius:4px; padding:1px 6px; }
+  .lock .badge.ok { background:var(--green); } .lock .badge.plan { background:#6b4fd3; }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:.82rem; background:var(--code); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:8px 0; white-space:pre-wrap; word-break:break-word; }
+  .mono .lv-INFO { color:#1f5fa8; } .mono .lv-WARNING { color:var(--amber); font-weight:700; } .mono .lv-DEBUG { color:var(--mute); }
+  .demo .note { font-size:.84rem; color:var(--mute); }
+  .demo .planned { color:#6b4fd3; font-weight:600; }
+</style>
+<style>
+  .ladder { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+  .ladder .rung { font-size:.8rem; border:1px solid var(--line); border-radius:6px; padding:3px 8px; background:#fff; color:var(--mute); }
+  .ladder .rung.no { text-decoration: line-through; }
+  .ladder .rung.hit { background:var(--green); border-color:var(--green); color:#fff; font-weight:600; }
+  .flow .box code { font-size:.9em; }
+  .stalebar { background:#fbeae8; border:1px solid var(--red); border-radius:8px; padding:6px 10px; margin:8px 0; font-size:.86rem; }
+  .dtl .b.stale { opacity:.6; filter:grayscale(.6); box-shadow: inset 0 0 0 2px rgba(179,55,45,.8); }
+  .lock .badge.stale { background:#fff; color:var(--red); border:1px solid var(--red); }
+</style>
+</head>
+<body>
+<main>
+<p class="sub">Lab Hub iOS &middot; commits <code>1fd1101</code> to <code>d769e0a</code> (range <code>c637192..HEAD</code>) &middot; tickets #4 to #7, then the stale flag</p>
+<h1>The Moment, finished: waiting, nothing left, can't refresh, and Busy</h1>
+<p class="sub">About 12 minutes. Covers the four tickets that finished the resolver, the review that followed, and how to build and run the whole program.</p>
+
+<nav>
+<b>Contents</b>
+<ol>
+  <li><a href="#run">Build and run</a></li>
+  <li><a href="#background">Background</a></li>
+  <li><a href="#intuition">Intuition: a ladder of four questions</a></li>
+  <li><a href="#demo">Live demo</a></li>
+  <li><a href="#walk">Code walkthrough</a></li>
+  <li><a href="#review">What the code review caught</a></li>
+  <li><a href="#notcovered">Not covered here</a></li>
+  <li><a href="#quiz">Quiz</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="run">1. Build and run</h2>
+
+<div class="callout"><b class="t">What you can run today</b>
+There is no phone UI yet. The repo has no Xcode project and no app, widget or Live Activity target, only the <code>LabHubCore</code> Swift package. On a Mac you can run two things: the <b>tests</b> (<code>swift test</code>) and the <b>command-line tool</b> <code>labhub-moment</code>, which runs the real resolver on a feed file and prints the line the lock screen would show. For something visual, the <a href="#demo">live demo</a> below draws the same answers as a lock-screen card.</div>
+
+<div class="callout warn"><b class="t">Not yet run</b>
+Nothing in this range has been compiled or tested: these tickets were written in one pass without running code. The outputs below are worked out from the source, not captured from a run. Run <code>swift test</code> first; if anything fails, that's the first thing to fix.</div>
+
+<h3>Requirements</h3>
+<ul>
+<li>macOS 14 or later, and a Swift 6 toolchain (Xcode 16 or later). <code>Package.swift</code> declares <code>swift-tools-version: 6.0</code>.</li>
+<li>No phone, Xcode project or network: everything below runs in <code>LabHubCore/</code>.</li>
+</ul>
+
+<h3>Build and test</h3>
+<pre><code>cd LabHubCore
+swift build                 # the library and the labhub-moment tool
+swift test                  # every suite: decoding, Moment, diagnostics, integration, end to end
+swift test --filter Moment  # just the Moment suites (one per ticket)</code></pre>
+<p>The end-to-end tests run the built <code>labhub-moment</code> binary as a separate process, so <code>swift test</code> builds it first.</p>
+
+<h3>Run it: one command per Moment</h3>
+<p>Each command resolves a sanitized fixture at a chosen instant. stdout gets one line, the text the lock screen would show; stderr gets the log.</p>
+<pre><code>F=Tests/LabHubCoreTests/Fixtures
+
+# in a block
+swift run labhub-moment $F/feed-2026-11-20.json --at 2026-11-20T10:00:00-05:00
+# in a block: Task 1 (until 2026-11-20T10:30:00-05:00)
+
+# in a break
+swift run labhub-moment $F/feed-2026-11-10.json --at 2026-11-10T13:30:00-05:00
+# in a break: Break 4 (until 2026-11-10T13:55:00-05:00)
+
+# waiting (#4)
+swift run labhub-moment $F/feed-2026-11-20.json --at 2026-11-20T10:35:00-05:00
+# waiting: next is Task 2 at 2026-11-20T10:40:00-05:00
+
+# nothing left (#5): after the last block, feed 6 hours old
+swift run labhub-moment $F/feed-2026-11-20.json --at 2026-11-20T12:00:00-05:00
+# nothing left
+
+# can't refresh (#6): same feed, three days later
+swift run labhub-moment $F/feed-2026-11-20.json --at 2026-11-23T10:00:00-05:00
+# can't refresh: the feed is stale and has nothing current or still to come</code></pre>
+
+<p><b>Busy (#7).</b> The shipped fixtures don't mark anything private yet, so make a copy with today's first block marked private, then resolve it:</p>
+<pre><code>python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["days"][-1]["blocks"][0]["private"]=True; json.dump(d,open(sys.argv[2],"w"))' \
+  $F/feed-2026-11-20.json /tmp/feed-private.json
+swift run labhub-moment /tmp/feed-private.json --at 2026-11-20T10:00:00-05:00
+# in a block: Busy (until 2026-11-20T10:30:00-05:00)</code></pre>
+
+<p><b>Stale (<code>d769e0a</code>).</b> Same trick with an old <code>generated_at</code>: the block still shows, and the line ends with <code>[stale feed]</code>.</p>
+<pre><code>python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["generated_at"]="2026-11-18T06:00:00-05:00"; json.dump(d,open(sys.argv[2],"w"))' \
+  $F/feed-2026-11-20.json /tmp/feed-stale.json
+swift run labhub-moment /tmp/feed-stale.json --at 2026-11-20T10:00:00-05:00
+# in a block: Task 1 (until 2026-11-20T10:30:00-05:00) [stale feed]</code></pre>
+
+<p class="sub">Times print in your Mac's time zone; the samples assume New York. With no <code>--at</code>, the tool uses the current time.</p>
+
+<h3>Sample log (stderr) for the first command</h3>
+<pre><code>&lt;time&gt; [DEBUG] [feed] decoding feed: 4589 bytes
+&lt;time&gt; [INFO] [feed] feed decoded: version=1 plans=2 blocks=9 dates=["2026-11-19", "2026-11-20"] generated_at=2026-11-20T11:00:00Z
+&lt;time&gt; [INFO] [moment] resolve at 2026-11-20T10:00:00-05:00: in work block 2026-11-20#1 until 2026-11-20T10:30:00-05:00</code></pre>
+<p>The can't-refresh run adds a warning before its last line: <code>[WARNING] [moment] resolve at &hellip;: feed is stale, generated 2026-11-20T06:00:00-05:00 (76h ago, limit 26h)</code>. The Busy run marks the block <code>2026-11-20#1 (private)</code> and never prints "Task 1".</p>
+
+<h3>Options and exit codes</h3>
+<table>
+<tr><th>Flag or variable</th><th>Effect</th></tr>
+<tr><td><code>--at &lt;ISO-8601&gt;</code></td><td>Resolve at this instant; it needs an offset, e.g. <code>-05:00</code> or <code>Z</code>.</td></tr>
+<tr><td><code>--quiet</code></td><td>Log errors only.</td></tr>
+<tr><td><code>LABHUB_LOG_STDERR=1</code></td><td>In the library generally (not this tool, which always logs to stderr): also print every log line to stderr.</td></tr>
+<tr><td>Exit 0 / 1 / 2</td><td>Answered / unreadable or invalid feed / bad command line.</td></tr>
+</table>
+
+<h3>Assumptions this code makes</h3>
+<ul>
+<li>A block is current from its start up to, but not including, its end. Times are absolute instants, so midnight and time zones need no special case.</li>
+<li>The Next block is the earliest block, from any plan, that hasn't started and could ever be current. On a tie, the first in feed order wins.</li>
+<li>Stale means more than 26 hours between <code>generated_at</code> and the instant. Exactly 26 hours, or a future <code>generated_at</code>, is fresh.</li>
+<li><code>generated_at</code> is required: a feed without it fails to decode (a decision recorded on #6).</li>
+<li>A private block keeps its real times and kind (work or break); only its text becomes "Busy".</li>
+<li>A block's status (planned, done, missed and so on) never changes the Moment.</li>
+</ul>
+
+
+<!-- ============================================================ -->
+<h2 id="background">2. Background</h2>
+
+<details>
+<summary>New here? What Lab Hub is (skip if you know)</summary>
+<p>A GitHub Action turns the day's planning note in the vault into <code>feed.json</code>, the <b>Feed</b>. The feed holds yesterday's, today's and tomorrow's <b>Plans</b> when they exist, and each plan is an ordered list of <b>Blocks</b> with absolute start and end times. The iPhone app, the lock screen widget and (later) the Live Activity all read that one file.</p>
+<p>All the logic lives in <code>LabHubCore</code>, a Swift package with no iOS UI frameworks, so it runs and tests on a Mac with <code>swift test</code>. The app and widget targets will only render what <code>LabHubCore</code> hands them.</p>
+</details>
+
+<p>The previous explainer covered tickets #2 and #3. They gave a decoder and one entry point, <code>Moment.resolve(feedData:at:)</code>, which could only say "in a block" or "in a break". Every other instant came back as <code>nil</code>: a gap between blocks, the evening after your last block, a stale feed. A lock screen can't show <code>nil</code>.</p>
+
+<p>These four tickets fill in the rest of the glossary's <b>Moment</b>: "in a block, in a break, waiting for the next block, nothing left, or can't refresh". They also close the leak the last review flagged: a private block's task no longer reaches any Moment.</p>
+
+<table>
+<tr><th>Ticket</th><th>Commit</th><th>What changed</th></tr>
+<tr><td>#4 Waiting</td><td><code>1fd1101</code></td><td>No current block, but one still to come: <code>.waiting</code>, carrying the <b>Next block</b>.</td></tr>
+<tr><td>#5 Nothing left</td><td><code>1e45979</code></td><td><code>resolve</code> stops returning <code>nil</code>; the empty case is <code>.nothingLeft</code>.</td></tr>
+<tr><td>#6 Stale feed</td><td><code>8906149</code></td><td>The feed's <code>generated_at</code> is decoded; past 26 hours, "nothing left" becomes <code>.cantRefresh</code>.</td></tr>
+<tr><td>#7 Private &rarr; Busy</td><td><code>bbc0131</code></td><td>Any block marked private shows as "Busy", whether it's current or next.</td></tr>
+<tr><td>Review fixes</td><td><code>dc402cf</code></td><td>Glossary-correct test names, shared fixture helpers, <code>busyText</code> made internal.</td></tr>
+<tr><td>Stale flag</td><td><code>d769e0a</code></td><td>The three Moments that show a block carry <code>isStale</code>, so a surface can mark what it shows as possibly out of date.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="intuition">3. Intuition: a ladder of four questions</h2>
+
+<p>The resolver asks four questions in order and stops at the first "yes". Staleness doesn't get its own rung, because a stale feed still shows its blocks. It only changes the answer at the bottom of the ladder.</p>
+
+<div class="flow" style="flex-direction:column;align-items:stretch">
+  <div class="box">1. Is a block running now? <small>start &le; now &lt; end, in any plan</small></div>
+  <div class="arrow" style="text-align:center">&darr; no</div>
+  <div class="box">2. Does a block start later? <small>the earliest one wins, from any plan</small></div>
+  <div class="arrow" style="text-align:center">&darr; no</div>
+  <div class="box">3. Is the feed more than 26 hours old? <small>now &minus; generated_at &gt; 26h</small></div>
+  <div class="arrow" style="text-align:center">&darr; no</div>
+  <div class="box out">4. <code>.nothingLeft</code></div>
+</div>
+<p class="sub">The "yes" exits: (1) gives <code>.inBlock</code> or <code>.inBreak</code>, (2) gives <code>.waiting</code>, (3) gives <code>.cantRefresh</code>. Whichever exit is taken, a private block's text becomes "Busy" on the way out.</p>
+
+<h3>One toy day, traced</h3>
+<p>Take a feed built at 06:00 on Nov 20. It holds one late block from yesterday, three blocks today, and one tomorrow:</p>
+
+<div class="tl"><div class="axis">
+  <div class="blk work" style="left:0%;width:5%">T6</div>
+  <div class="gap" style="left:5%;width:22%">waiting</div>
+  <div class="blk work" style="left:27%;width:9%">T1</div>
+  <div class="blk brk" style="left:36%;width:4%">Br</div>
+  <div class="blk work" style="left:41%;width:7%">T3 🔒</div>
+  <div class="gap" style="left:48%;width:40%">waiting (tomorrow's T1)</div>
+  <div class="blk work" style="left:88%;width:7%">T1&prime;</div>
+  <div class="tick" style="left:0%">00:00</div>
+  <div class="tick" style="left:27%">09:30</div>
+  <div class="tick" style="left:48%">11:40</div>
+  <div class="tick" style="left:88%">13:00 +1d</div>
+  <div class="probe" style="left:60%"></div>
+</div></div>
+
+<table>
+<tr><th>Instant</th><th>Ladder exit</th><th>Moment</th></tr>
+<tr><td>Nov 20, 00:30</td><td>1 (yesterday's block is still running)</td><td><code>.inBlock(text: "Task 6", end: 00:50)</code></td></tr>
+<tr><td>Nov 20, 08:00</td><td>2</td><td><code>.waiting(text: "Task 1", start: 09:30, end: 10:30)</code></td></tr>
+<tr><td>Nov 20, 11:15 (T3 is private)</td><td>1</td><td><code>.inBlock(text: "Busy", end: 11:40)</code></td></tr>
+<tr><td>Nov 20, 18:00</td><td>2 (tomorrow counts)</td><td><code>.waiting(text: "Task 1", start: 13:00 Nov 21, &hellip;)</code></td></tr>
+<tr><td>Nov 21, 15:00</td><td>3 (33 hours old)</td><td><code>.cantRefresh</code></td></tr>
+<tr><td>Nov 20, 18:00, without tomorrow's plan</td><td>4</td><td><code>.nothingLeft</code></td></tr>
+</table>
+
+<p class="sub"><code>isStale</code> is <code>false</code> in every row above. The Nov 21, 15:00 row is read 33 hours after the feed was built, so the feed is stale; with nothing left to show it gives <code>.cantRefresh</code> rather than a marked block.</p>
+
+<div class="callout">
+<b class="t">Why can't refresh exists</b>
+A feed with nothing left could mean "you're done", or it could mean "the phone never fetched today's plan". A fresh feed can only mean the first. Once the feed is over 26 hours old, the second is likely, so the screen says <i>can't refresh</i> (open the app) instead of telling you you're finished.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="demo">4. Live demo</h2>
+<p>Drag the clock across 40 hours, or press Play, and flip the toggles. <span class="note">This is a JavaScript copy of the Swift logic in <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L40">Moment.swift:40</a>, so it can run on a web page. It's an illustration, not the Swift itself, but the log lines use the exact format the Swift code writes. The red "stale" marking mirrors the <code>isStale</code> flag the Swift <code>Moment</code> carries on its three block cases, and the value panel shows it.</span></p>
+
+<div class="demo" id="demo-root">
+  <div class="row">
+    <label><input type="checkbox" id="d-priv"> Mark Task 3 private</label>
+    <label><input type="checkbox" id="d-tom" checked> Feed includes tomorrow's plan</label>
+  </div>
+  <div class="row">
+    <b>Feed built:</b>
+    <span class="seg" id="d-gen">
+      <button data-v="fresh" class="on">06:00 Nov 20</button>
+      <button data-v="old">06:00 Nov 18 (old)</button>
+    </span>
+  </div>
+  <div class="row">
+    <button class="btn" id="d-play">&#9654; Play</button>
+    <span class="note" id="d-clock"></span>
+  </div>
+  <input type="range" id="d-t" min="0" max="2400" value="480" step="5">
+  <div class="stalebar" id="d-stalebar" style="display:none"></div>
+  <div style="overflow-x:auto"><div class="dtl" id="d-view" style="min-width:760px"></div></div>
+  <div class="ladder" id="d-ladder"></div>
+  <div class="cards">
+    <div class="lock" id="d-card"></div>
+    <div class="mono" id="d-moment" style="margin:0"></div>
+  </div>
+  <p class="note" style="margin:6px 0 2px">What <code>Moment.resolve</code> writes to the log at this instant (block ids only, never task text):</p>
+  <div class="mono" id="d-log"></div>
+</div>
+
+<div class="callout"><b class="t">Why "can't refresh" is rare here</b>
+Staleness alone never gives it. "Can't refresh" needs a stale feed <i>and</i> no current or future block. With tomorrow's plan in the feed there is almost always a block still to come, so on the old feed it only appears from Nov 21 14:00, after tomorrow's Task 1 ends. Untick tomorrow's plan and it appears at 11:40 on Nov 20, as soon as today's last block ends.</div>
+
+<div class="callout"><b class="t">In the Swift now</b>
+The red marking is real: since <code>d769e0a</code> the three block Moments carry <code>isStale</code>, and the value panel above shows it. What a surface <i>does</i> with it (draw the block washed out, say) is up to the widget. The Moment carries only the yes or no, not the age, so "last updated 30h ago" would need the age added, and <code>CONTEXT.md</code> updated first.</div>
+
+<!-- ============================================================ -->
+<h2 id="walk">5. Code walkthrough</h2>
+<p>In the order that builds the picture: the type, the ladder, each new rung, the private rule, then the code that calls it. Imports and file headers are skipped.</p>
+
+<h3>5.1 Five cases, one type</h3>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/LabHubCore/Moment.swift#L10'>Moment.swift:10-26</a></p>
+<pre class='src'><code><span class='ln'>10</span>public enum Moment: Equatable, Sendable {
+<span class='ln'>11</span>    /// Inside a work block. `isStale` says the feed it came from is stale (CONTEXT.md, Stale feed):
+<span class='ln'>12</span>    /// the block still shows, but a surface may mark it as possibly out of date. It defaults to
+<span class='ln'>13</span>    /// `false` so a fresh Moment reads naturally; `resolve` always sets it.
+<span class='ln'>14</span>    case inBlock(text: String, end: Date, isStale: Bool = false)
+<span class='ln'>15</span>    /// Inside a break. `isStale` as for `inBlock`.
+<span class='ln'>16</span>    case inBreak(text: String, end: Date, isStale: Bool = false)
+<span class='ln'>17</span>    /// No block is current, but one is still to come: the Next block (CONTEXT.md), with its times.
+<span class='ln'>18</span>    /// `isStale` as for `inBlock`.
+<span class='ln'>19</span>    case waiting(text: String, start: Date, end: Date, isStale: Bool = false)
+<span class='ln'>20</span>    /// No block is current or still to come (CONTEXT.md, Nothing left). It covers both "done for
+<span class='ln'>21</span>    /// today" and "no plan today". Only a fresh feed gives it; a stale feed gives `cantRefresh`.
+<span class='ln'>22</span>    case nothingLeft
+<span class='ln'>23</span>    /// The feed is stale and has no current or future block. A stale feed never claims nothing is
+<span class='ln'>24</span>    /// left, because the phone may simply have failed to fetch today's plan: the surface should send
+<span class='ln'>25</span>    /// the user to the app instead.
+<span class='ln'>26</span>    case cantRefresh</code></pre>
+<p>This is the whole vocabulary a surface has to render. The three that show a block (<code>inBlock</code>, <code>inBreak</code>, <code>waiting</code>) also carry <code>isStale</code>, whether the feed is more than 26 hours old; <code>waiting</code> adds the Next block's start. The last two carry nothing: <code>nothingLeft</code> only comes from a fresh feed, and <code>cantRefresh</code> already is the stale answer.</p>
+<div class="callout swift"><b class="t">Swift note: enums with associated values</b>
+This is TypeScript's discriminated union (<code>{kind: "waiting", text, start, end} | {kind: "nothingLeft"}</code>) built into the language. Each case can hold its own fields, and <code>Equatable</code> is synthesized, so tests can write <code>moment == .waiting(text: "Task 2", start: &hellip;, end: &hellip;)</code>. Java's closest equivalent is a <code>sealed interface</code> with <code>record</code> implementations.</div>
+
+<h3>5.2 The ladder</h3>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/LabHubCore/Moment.swift#L40'>Moment.swift:40-71</a></p>
+<pre class='src'><code><span class='ln'>40</span>    static func resolve(feed: Feed, at instant: Date, log: LabHubLog) -&gt; Moment {
+<span class='ln'>41</span>        let instantText = Self.formattedForLog(instant)
+<span class='ln'>42</span>        // Plans are not treated separately: a block from yesterday's or tomorrow's plan counts the same.
+<span class='ln'>43</span>        let blocks = feed.plans.flatMap(\.blocks)
+<span class='ln'>44</span>
+<span class='ln'>45</span>        // A stale feed still shows its blocks, marked stale; it also changes what "nothing left" becomes.
+<span class='ln'>46</span>        let isStale = feed.isStale(at: instant)
+<span class='ln'>47</span>        if isStale {
+<span class='ln'>48</span>            let hours = Int(feed.age(at: instant) / 3600)
+<span class='ln'>49</span>            log.warning(.moment, "resolve at \(instantText): feed is stale, generated \(Self.formattedForLog(feed.generatedAt)) (\(hours)h ago, limit \(Int(Feed.staleAfter / 3600))h)")
+<span class='ln'>50</span>        }
+<span class='ln'>51</span>
+<span class='ln'>52</span>        if let block = currentBlock(in: blocks, at: instant, instantText: instantText, log: log) {
+<span class='ln'>53</span>            log.info(.moment, "resolve at \(instantText): in \(block.kind.rawValue) block \(block.id)\(Self.privateNote(block)) until \(Self.formattedForLog(block.end))")
+<span class='ln'>54</span>            switch block.kind {
+<span class='ln'>55</span>            case .work: return .inBlock(text: displayText(for: block), end: block.end, isStale: isStale)
+<span class='ln'>56</span>            case .break: return .inBreak(text: displayText(for: block), end: block.end, isStale: isStale)
+<span class='ln'>57</span>            }
+<span class='ln'>58</span>        }
+<span class='ln'>59</span>
+<span class='ln'>60</span>        if let next = nextBlock(in: blocks, after: instant) {
+<span class='ln'>61</span>            log.info(.moment, "resolve at \(instantText): no block is current; waiting for \(next.id)\(Self.privateNote(next)) at \(Self.formattedForLog(next.start))")
+<span class='ln'>62</span>            return .waiting(text: displayText(for: next), start: next.start, end: next.end, isStale: isStale)
+<span class='ln'>63</span>        }
+<span class='ln'>64</span>
+<span class='ln'>65</span>        if isStale {
+<span class='ln'>66</span>            log.info(.moment, "resolve at \(instantText): no block is current and none is still to come, and the feed is stale; can't refresh")
+<span class='ln'>67</span>            return .cantRefresh
+<span class='ln'>68</span>        }
+<span class='ln'>69</span>        log.info(.moment, "resolve at \(instantText): no block is current and none is still to come; nothing left")
+<span class='ln'>70</span>        return .nothingLeft
+<span class='ln'>71</span>    }</code></pre>
+<p>The four rungs from the Intuition, top to bottom. Note line 43: every plan's blocks go into one flat list, so "which plan does this belong to?" is never asked. That single line handles yesterday's late block and tomorrow's first block with no special code. The staleness test runs once, at line 46, and its result is stamped on each Moment that shows a block (lines 55, 56 and 62).</p>
+<div class="callout swift"><b class="t">Swift note: <code>if let</code>, and why the return type lost its <code>?</code></b>
+<code>if let block = currentBlock(&hellip;)</code> unwraps an optional: the body runs only when the helper found a block, much like <code>const block = f(); if (block !== undefined) {&hellip;}</code>. Before #5 the function returned <code>Moment?</code>, so every caller had to handle <code>nil</code>. Now it returns <code>Moment</code>, and the compiler checks that every path ends in a <code>return</code> of one of the five cases. That's why the CLI's <code>case nil:</code> had to go (5.6).</div>
+
+<h3>5.3 The Next block (#4)</h3>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/LabHubCore/Moment.swift#L96'>Moment.swift:96-104</a></p>
+<pre class='src'><code><span class='ln'>96</span>    /// The Next block: the earliest block that hasn't started yet, whichever plan it belongs to.
+<span class='ln'>97</span>    ///
+<span class='ln'>98</span>    /// A block whose end is not after its start can never be current, so it is never next either.
+<span class='ln'>99</span>    /// When two blocks start at the same instant (an overlap), the first in feed order wins.
+<span class='ln'>100</span>    private static func nextBlock(in blocks: [Block], after instant: Date) -&gt; Block? {
+<span class='ln'>101</span>        blocks
+<span class='ln'>102</span>            .filter { instant &lt; $0.start &amp;&amp; $0.start &lt; $0.end }
+<span class='ln'>103</span>            .min { $0.start &lt; $1.start }
+<span class='ln'>104</span>    }</code></pre>
+<p>The filter keeps only blocks that haven't started (<code>instant &lt; $0.start</code>; at the exact start a block is current, so it isn't "next") and that could ever be current (<code>$0.start &lt; $0.end</code>). Then <code>min</code> picks the earliest start. Because blocks are compared by time and never by position, reversing the plans or the blocks in the feed doesn't change the answer. Two tests check exactly that.</p>
+<div class="callout swift"><b class="t">Swift note: trailing closures and <code>$0</code></b>
+<code>.filter { instant &lt; $0.start }</code> is <code>.filter(b =&gt; instant &lt; b.start)</code>: when a closure is a function's last argument it can follow the parentheses, and <code>$0</code>, <code>$1</code> name its arguments. <code>.min { $0.start &lt; $1.start }</code> passes a "comes before" comparator and returns an optional: <code>nil</code> if nothing is left after the filter, which is exactly the "nothing to come" signal the ladder needs.</div>
+
+<h3>5.4 Staleness lives on the feed (#6)</h3>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/LabHubCore/Feed.swift#L5'>Feed.swift:5-34</a></p>
+<pre class='src'><code><span class='ln'>5</span>/// The whole `feed.json`: one `Plan` per day.
+<span class='ln'>6</span>struct Feed: Decodable, Equatable, Sendable {
+<span class='ln'>7</span>    let version: Int
+<span class='ln'>8</span>    /// When the Action built this feed. Required: without it the app can't tell a stale feed.
+<span class='ln'>9</span>    let generatedAt: Date
+<span class='ln'>10</span>    let plans: [Plan]
+<span class='ln'>11</span>
+<span class='ln'>12</span>    private enum CodingKeys: String, CodingKey {
+<span class='ln'>13</span>        case version
+<span class='ln'>14</span>        case generatedAt = "generated_at"
+<span class='ln'>15</span>        case plans = "days"
+<span class='ln'>16</span>    }
+<span class='ln'>17</span>
+<span class='ln'>18</span>    /// The schema version this decoder and the fixtures are written against (ADR 0004).
+<span class='ln'>19</span>    static let supportedVersion = 1
+<span class='ln'>20</span>
+<span class='ln'>21</span>    /// How old a feed may be before it is stale (CONTEXT.md, Stale feed).
+<span class='ln'>22</span>    static let staleAfter: TimeInterval = 26 * 60 * 60
+<span class='ln'>23</span>
+<span class='ln'>24</span>    /// How long before `instant` the feed was built. Negative when `generated_at` is in the future
+<span class='ln'>25</span>    /// (the phone's clock is behind the server's).
+<span class='ln'>26</span>    func age(at instant: Date) -&gt; TimeInterval {
+<span class='ln'>27</span>        instant.timeIntervalSince(generatedAt)
+<span class='ln'>28</span>    }
+<span class='ln'>29</span>
+<span class='ln'>30</span>    /// A stale feed was built more than 26 hours before the instant. Exactly 26 hours is not stale,
+<span class='ln'>31</span>    /// and neither is a feed built after the instant.
+<span class='ln'>32</span>    func isStale(at instant: Date) -&gt; Bool {
+<span class='ln'>33</span>        age(at: instant) &gt; Self.staleAfter
+<span class='ln'>34</span>    }</code></pre>
+<p>The age is the instant minus <code>generated_at</code>, and "stale" is strictly greater than 26 hours. Two boundary rules fall out for free. Exactly 26 hours gives <code>&gt;</code> false, so it's not stale. A <code>generated_at</code> in the future (the phone's clock behind the server's) gives a negative age, so that's not stale either. Both have tests.</p>
+<div class="callout swift"><b class="t">Swift note: <code>CodingKeys</code> and a required field</b>
+<code>Decodable</code> is <code>JSON.parse</code> plus a type check in one step. The <code>CodingKeys</code> enum maps Swift names to JSON keys (<code>generatedAt</code> &harr; <code>"generated_at"</code>), the way a Jackson <code>@JsonProperty</code> does. Because <code>generatedAt</code> is a plain <code>Date</code> and not <code>Date?</code>, a feed without the key throws <code>keyNotFound</code>. That makes the field required, a choice the review flagged (section 6). <code>TimeInterval</code> is a <code>Double</code> of seconds, hence <code>26 * 60 * 60</code>.</div>
+
+<h3>5.5 The private rule in one place (#7)</h3>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/LabHubCore/Moment.swift#L28'>Moment.swift:28-30</a></p>
+<pre class='src'><code><span class='ln'>28</span>    /// What a private block shows instead of its task (CONTEXT.md, Private block). Not public:
+<span class='ln'>29</span>    /// surfaces read the text from the Moment and never need to know the rule.
+<span class='ln'>30</span>    static let busyText = "Busy"</code></pre>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/LabHubCore/Moment.swift#L73'>Moment.swift:73-82</a></p>
+<pre class='src'><code><span class='ln'>73</span>    /// The lock screen text for a block: its task, or "Busy" if it is private. Every Moment that names
+<span class='ln'>74</span>    /// a block gets its text from here, so no path can skip the private rule.
+<span class='ln'>75</span>    private static func displayText(for block: Block) -&gt; String {
+<span class='ln'>76</span>        block.isPrivate ? busyText : block.task
+<span class='ln'>77</span>    }
+<span class='ln'>78</span>
+<span class='ln'>79</span>    /// Marks a private block in the log, so "why does it say Busy?" has an answer there.
+<span class='ln'>80</span>    private static func privateNote(_ block: Block) -&gt; String {
+<span class='ln'>81</span>        block.isPrivate ? " (private)" : ""
+<span class='ln'>82</span>    }</code></pre>
+<p>Every case that names a block (lines 55, 56 and 62 in 5.2) takes its text from <code>displayText(for:)</code>, so there's no path that hands a surface the raw task. ADR 0003 asks for exactly this: the private rule lives only in <code>LabHubCore</code>, and the widget and Live Activity render whatever text they're given. The times stay real, because "Busy until 11:40" is the point of the feature. <code>privateNote</code> adds "(private)" to the log line, so "why does it say Busy?" has an answer that still contains no plan text.</p>
+<div class="callout swift"><b class="t">Swift note: access control</b>
+Without a modifier, <code>static let busyText</code> is <code>internal</code>: visible anywhere inside the <code>LabHubCore</code> module, and to the tests through <code>@testable import</code>, but not to the app or widget targets. The first draft had <code>public</code>; the review pointed out no other target needs it, since they read the text from the Moment. Java's nearest equivalent is package-private, except that Swift draws the line at the module, not the package.</div>
+
+<h3>5.6 The caller: an exhaustive switch</h3>
+<p class='srcname'><a class='ref' href='../LabHubCore/Sources/labhub-moment/main.swift#L53'>main.swift:53-67</a></p>
+<pre class='src'><code><span class='ln'>53</span>do {
+<span class='ln'>54</span>    let localTimeFormatter = ISO8601DateFormatter()
+<span class='ln'>55</span>    localTimeFormatter.timeZone = .current
+<span class='ln'>56</span>    let staleNote = { (isStale: Bool) in isStale ? " [stale feed]" : "" }
+<span class='ln'>57</span>    switch try Moment.resolve(feedData: data, at: instant, log: log) {
+<span class='ln'>58</span>    case .inBlock(let text, let until, let isStale): print("in a block: \(text) (until \(localTimeFormatter.string(from: until)))\(staleNote(isStale))")
+<span class='ln'>59</span>    case .inBreak(let text, let until, let isStale): print("in a break: \(text) (until \(localTimeFormatter.string(from: until)))\(staleNote(isStale))")
+<span class='ln'>60</span>    case .waiting(let text, let start, _, let isStale): print("waiting: next is \(text) at \(localTimeFormatter.string(from: start))\(staleNote(isStale))")
+<span class='ln'>61</span>    case .nothingLeft: print("nothing left")
+<span class='ln'>62</span>    case .cantRefresh: print("can't refresh: the feed is stale and has nothing current or still to come")
+<span class='ln'>63</span>    }
+<span class='ln'>64</span>} catch {
+<span class='ln'>65</span>    // The decoder has already logged exactly which field failed.
+<span class='ln'>66</span>    exit(1)
+<span class='ln'>67</span>}</code></pre>
+<p>The command-line tool prints one line per Moment. Because the result is no longer optional, the cases have no trailing <code>?</code> and there's no <code>case nil</code>. A block from a stale feed gets a <code>[stale feed]</code> suffix.</p>
+<div class="callout swift"><b class="t">Swift note: no <code>default</code> on purpose</b>
+A Swift <code>switch</code> over an enum must cover every case, or it won't compile. Leaving out <code>default</code> means that if a sixth Moment is ever added (the glossary says to update it first), every surface's switch stops compiling until it handles the new case. TypeScript gets the same check only if you add a <code>never</code> assertion by hand.</div>
+
+<h3>5.7 How the tests know the answer</h3>
+<p>Each ticket's cases are in <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/MomentTests.swift">MomentTests.swift</a>, one suite per ticket, all through the single seam: feed bytes plus an instant give a Moment. Every fixture change starts from a sanitized real feed (ADR 0004). The review fixes added helpers that name a block by its id:</p>
+<p class='srcname'><a class='ref' href='../LabHubCore/Tests/LabHubCoreTests/Fixture.swift#L62'>Fixture.swift:62-76</a></p>
+<pre class='src'><code><span class='ln'>62</span>    /// Edits one block, named by its id (`&lt;date&gt;#&lt;row&gt;`, ADR 0003), e.g. `mutatedBlock(name, id: "2026-11-10#4")`.
+<span class='ln'>63</span>    static func mutatedBlock(_ name: String, id: String, _ edit: @escaping (inout [String: Any]) -&gt; Void) throws -&gt; Data {
+<span class='ln'>64</span>        let parts = id.split(separator: "#")
+<span class='ln'>65</span>        let date = String(parts[0])
+<span class='ln'>66</span>        let row = Int(parts[1])!
+<span class='ln'>67</span>        return try mutatedBlocks(name, date: date) { blocks in
+<span class='ln'>68</span>            let index = blocks.firstIndex { $0["row"] as? Int == row }!
+<span class='ln'>69</span>            edit(&amp;blocks[index])
+<span class='ln'>70</span>        }
+<span class='ln'>71</span>    }
+<span class='ln'>72</span>
+<span class='ln'>73</span>    /// A fixture with the block `id` marked `private: true`. The shipped fixtures predate `private`.
+<span class='ln'>74</span>    static func withPrivateBlock(_ name: String, id: String) throws -&gt; Data {
+<span class='ln'>75</span>        try mutatedBlock(name, id: id) { $0["private"] = true }
+<span class='ln'>76</span>    }</code></pre>
+<p>The end-to-end sweep steps through every minute of every fixture and checks each answer against an <b>oracle</b>. The oracle works the answer out from the raw JSON without using the code under test:</p>
+<p class='srcname'><a class='ref' href='../LabHubCore/Tests/LabHubCoreTests/EndToEndTests.swift#L235'>EndToEndTests.swift:235-249</a></p>
+<pre class='src'><code><span class='ln'>235</span>    func acceptable(at instant: Date) -&gt; [Moment] {
+<span class='ln'>236</span>        // A feed built more than 26 hours before the instant is stale: its blocks are marked, and it
+<span class='ln'>237</span>        // can't say nothing is left.
+<span class='ln'>238</span>        let stale = instant.timeIntervalSince(generatedAt) &gt; 26 * 3600
+<span class='ln'>239</span>        let current = rows.filter { $0.start &lt;= instant &amp;&amp; instant &lt; $0.end }
+<span class='ln'>240</span>            .map { $0.isBreak ? Moment.inBreak(text: $0.displayText, end: $0.end, isStale: stale)
+<span class='ln'>241</span>                              : .inBlock(text: $0.displayText, end: $0.end, isStale: stale) }
+<span class='ln'>242</span>        if !current.isEmpty { return current }
+<span class='ln'>243</span>
+<span class='ln'>244</span>        // Nothing current: the Next block is any block (of any plan) that starts soonest after the instant.
+<span class='ln'>245</span>        let future = rows.filter { instant &lt; $0.start &amp;&amp; $0.start &lt; $0.end }
+<span class='ln'>246</span>        guard let soonest = future.map(\.start).min() else { return [stale ? .cantRefresh : .nothingLeft] }
+<span class='ln'>247</span>        return future.filter { $0.start == soonest }
+<span class='ln'>248</span>            .map { Moment.waiting(text: $0.displayText, start: $0.start, end: $0.end, isStale: stale) }
+<span class='ln'>249</span>    }</code></pre>
+<div class="callout"><b class="t">Why the oracle repeats "26 * 3600" and "Busy"</b>
+It looks like duplication, but an oracle that imported <code>Feed.staleAfter</code> would agree with any bug in it. The reviewer checked this and didn't flag it.</div>
+
+<!-- ============================================================ -->
+<h2 id="review">6. What the code review caught</h2>
+
+<p>A fresh reviewer with none of this context read the diff against the tickets. On the Spec axis it found nothing missing or wrong. On the Standards axis it found one real violation: three test names said "gap", a word the glossary lists as an alias to avoid. The fixes are in <code>dc402cf</code>.</p>
+
+<div class="callout"><b class="t">The one open decision</b>
+<code>generated_at</code> is now required, so a feed without it is shown as an error instead of a plan. The tickets never said either way. It stays required, because staleness can't be judged without it, and the decision is written on issue #6 for you to overrule.</div>
+
+<div class="callout"><b class="t">Later change, not reviewed</b>
+The stale flag (<code>d769e0a</code>) was added after this review. The reports below cover tickets #4 to #7 only; the new flag has had no isolated review yet.</div>
+
+<h3>Full reports from the isolated reviewer</h3>
+<p class="sub">Shown as received, lightly cleaned. Standards and Spec stay separate and unranked, on purpose. The reports quoted no personal text, so nothing needed redacting.</p>
+
+<div class="rep">
+<h3>Standards</h3>
+<p>The repo has no CODING_STANDARDS or CONTRIBUTING file, so this axis used <code>CONTEXT.md</code>, <code>docs/adr/0001–0004</code>, <code>docs/agents/domain.md</code>, <code>CLAUDE.md</code>, <code>README.md</code> and the smell baseline. The diff mostly follows them. One hard violation; five judgement-call smells, all in test code.</p>
+<p><b>Hard violation</b></p>
+<ol>
+<li><span class="tag fixed">fixed</span><b>Test names use an alias the glossary says to avoid.</b> <code>CONTEXT.md</code>, under Break: <i>Avoid: gap, free time</i>. <code>docs/agents/domain.md</code> adds that test names should use glossary terms, not their aliases. "gap" appeared in <code>EndToEndTests.swift</code> ("in a gap it says which block is next") and twice in <code>MomentTests.swift</code> ("a gap between two blocks&hellip;", "&hellip;with a gap after it&hellip;"). It also misleads: a gap here is time with no block, and a Break <i>is</i> a block. The glossary word is "waiting" or "Next block".</li>
+</ol>
+<p><b>Smells (judgement calls)</b></p>
+<ol start="2">
+<li><span class="tag fixed">fixed</span><b>Possible Mysterious Name</b> (<code>EndToEndTests.swift</code>, <code>Oracle</code>). <code>Row.task</code> held the lock screen text, not the task. A name like <code>displayText</code> would say what it holds.</li>
+<li><span class="tag fixed">fixed</span><b>Possible Duplicated Code</b> (<code>MomentTests.swift</code>, <code>Fixture.swift</code>). Several tests walked the feed by hand to edit a block (<code>earliestNotFirstListed</code>, <code>invalidLastBlock</code>, <code>privateInStaleFeed</code>, and the older <code>mutatedFirstBlock</code>). Suggested: build <code>mutatedFirstBlock</code> on <code>mutatedDays</code>, and add a <code>mutatedBlocks</code> helper.</li>
+<li><span class="tag fixed">fixed</span><b>Possible Primitive Obsession</b> (<code>Fixture.swift</code>). <code>mutatedBlock(_:_:row:)</code> split the block id into a loose date and row, though ADR 0003 defines the id as <code>&lt;date&gt;#&lt;row&gt;</code>. Small cost, since it's test-only.</li>
+<li><span class="tag left">left</span><b>Possible Data Clump / speculative parameter</b> (<code>Moment.swift</code>). <code>currentBlock(in:at:instantText:log:)</code> takes <code>instantText</code> and <code>log</code> only to write the overlap warning, and that pair travels through all of <code>resolve</code>. Minor, and the alternative may not read better. <i>Left: the overlap warning has to be logged where the overlap is found.</i></li>
+<li><span class="tag fixed">fixed</span><b>Possible Duplicated Code</b> (<code>DiagnosticsTests.swift</code>, <code>EndToEndTests.swift</code>). Both built the same private-block fixture inline, while <code>MomentTests.swift</code> hid it behind a private helper the others couldn't reach. <i>Fixed with <code>Fixture.withPrivateBlock(_:id:)</code>.</i></li>
+</ol>
+<p><b>Checked and fine:</b> the private rule lives only in <code>Moment.displayText</code> (ADR 0003); tests change fixtures only in memory and add no real text (ADR 0004); the oracle's own <code>26 * 3600</code> and <code>"Busy"</code> are deliberate; the doc comment names "done for today" and "no plan today" only to say the Moment replaces them.</p>
+</div>
+
+<div class="rep">
+<h3>Spec</h3>
+<p>No missing requirements and no wrong implementations. Every acceptance criterion in #4 to #7 is implemented and tested through <code>Moment.resolve</code>. All findings are small things that weren't asked for.</p>
+<p><b>(a) Missing or partial:</b> none. #4: gap, before the first block, tomorrow's first block, plan order reversed, empty plan. #5: after the last block, no plans, no blocks, empty plan today. #6: stale in a block, a break and waiting; stale with nothing left; exactly 26 hours; generated in the future. #7: private current, private next, break, after midnight, non-private.</p>
+<p><b>(b) Not asked for</b></p>
+<ol>
+<li><span class="tag left">left &middot; decision</span><b>A feed with no <code>generated_at</code> now fails to decode.</b> #1's decoding contract doesn't make it required. Defensible, but an undocumented contract decision the author should confirm. <i>Left: recorded on issue #6. Reviewer's own correction: the quote it first gave for leniency ("feeds from a generator that doesn't write it yet") is about <code>private</code>, not <code>generated_at</code>, so the spec is silent rather than against it.</i></li>
+<li><span class="tag fixed">fixed</span><b><code>Moment.busyText</code> was <code>public</code>.</b> #1, Out of Scope: "Making types public for other targets beyond what the entry point needs." <i>Now internal.</i></li>
+<li><span class="tag left">left</span><b>More tests below the seam.</b> #1 says the existing Feed decoding test "is the only test below this seam"; three <code>generated_at</code> decoding tests call <code>Feed.decode</code> directly. This extends a deviation that already existed. <i>Left: the decoding contract tests predate this range.</i></li>
+<li><span class="tag left">left</span><b>Blocks whose end isn't after their start are never the Next block.</b> No ticket asks for it; it follows from #1's boundary rule and is harmless. <i>Left: kept and tested.</i></li>
+</ol>
+<p><b>(c) Implemented but wrong:</b> none. The 26-hour check is strict; a future <code>generated_at</code> gives a negative age; ties go to the first in feed order; every display text goes through <code>displayText(for:)</code>.</p>
+</div>
+
+<p><b>Reviewer's summary:</b> Standards has 6 findings (1 hard, 5 judgement calls); the worst is test names using "gap", which <code>CONTEXT.md</code> lists as an alias to avoid. Spec has 4 findings, all not-asked-for (0 missing, 0 wrong); the worst is that <code>generated_at</code> is now required, so a feed without it is reported as an error instead of a plan.</p>
+
+<!-- ============================================================ -->
+<h2 id="notcovered">7. Not covered here</h2>
+<ul>
+<li>The diagnostics tests line by line: they check that each new path logs block ids, the stale warning carries the age, and a private block is marked "(private)" with no text.</li>
+<li>The decoding-contract additions for <code>generated_at</code> (present, missing, unreadable).</li>
+<li>The widget, the Live Activity and the end reminders, which will consume these Moments but aren't built yet.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="quiz">8. Quiz</h2>
+<p class="sub">Click an answer. <span id="score"></span></p>
+
+<div class="q" data-answer="2">
+  <p class="qt">1. It's 18:00 on Nov 20, today's last block ended at 11:40, the feed is fresh, and it also holds Nov 21's plan, which starts at 13:00. What's the Moment?</p>
+  <button><code>.nothingLeft</code>: today's plan is finished.</button>
+  <button><code>.cantRefresh</code>: the evening has no blocks.</button>
+  <button><code>.waiting</code> for Nov 21's first block.</button>
+  <button><code>.inBlock</code> for the 11:20 block, until the next one starts.</button>
+  <div class="why">The resolver flattens every plan into one list, so tomorrow's first block is simply the earliest block still to come. "Nothing left" means nothing in the whole feed.</div>
+</div>
+
+<div class="q" data-answer="1">
+  <p class="qt">2. (Swift) <code>resolve</code> changed from returning <code>Moment?</code> to <code>Moment</code>, and the CLI's switch has no <code>default</code>. What happens if someone later adds a sixth case to <code>Moment</code>?</p>
+  <button>It falls through to the last case at runtime.</button>
+  <button>Every switch over <code>Moment</code> without a <code>default</code> stops compiling until it handles the new case.</button>
+  <button>The new case is treated as <code>nil</code>.</button>
+  <button>Nothing, until the case is actually returned.</button>
+  <div class="why">Swift requires a switch over an enum to be exhaustive. Leaving out <code>default</code> turns "a surface forgot the new state" into a compile error instead of a blank lock screen.</div>
+</div>
+
+<div class="q" data-answer="0">
+  <p class="qt">3. A feed was generated at 06:00 Nov 20. At exactly 08:00 Nov 21, with nothing current or still to come, what does it give?</p>
+  <button><code>.nothingLeft</code></button>
+  <button><code>.cantRefresh</code></button>
+  <button>It throws, because the feed is out of date.</button>
+  <button>It depends on the phone's time zone.</button>
+  <div class="why">The age is exactly 26 hours, and <code>isStale</code> is <code>age &gt; 26h</code>, strictly greater. One second later it would be <code>.cantRefresh</code>. Ages are differences between absolute instants, so the time zone doesn't matter.</div>
+</div>
+
+<div class="q" data-answer="3">
+  <p class="qt">4. (Swift) <code>Feed</code> declares <code>let generatedAt: Date</code>, not <code>Date?</code>. What happens when <code>feed.json</code> has no <code>generated_at</code> key?</p>
+  <button><code>generatedAt</code> becomes the current time.</button>
+  <button><code>generatedAt</code> becomes <code>Date.distantPast</code>, so the feed is stale.</button>
+  <button>It decodes, and the stale check is skipped.</button>
+  <button><code>Feed.decode</code> throws <code>keyNotFound</code>, and no Moment is produced.</button>
+  <div class="why">Synthesized <code>Decodable</code> requires every non-optional property. Making it <code>Date?</code> (or using <code>decodeIfPresent</code>, as the decoder does for <code>private</code>) is how you'd make it optional. That's the open decision from the review.</div>
+</div>
+
+<div class="q" data-answer="1">
+  <p class="qt">5. Task 2 is private and is the Next block, starting at 10:40. What does the waiting Moment carry, and what does the log say?</p>
+  <button>No times at all, so the schedule can't be inferred; the log names the task.</button>
+  <button>"Busy" with Task 2's real start and end; the log names <code>2026-11-20#2 (private)</code>.</button>
+  <button>The task text, because the private rule only covers the current block.</button>
+  <button>It skips the private block and waits for the one after it.</button>
+  <div class="why">The rule hides the task text, not the time: "Busy, starts 10:40" is the useful answer. <code>displayText(for:)</code> handles the Next block too, and the log only ever carries ids.</div>
+</div>
+
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  // Minutes from 00:00 on Nov 20 (New York, -05:00). Ids are <plan date>#<row>, as the Swift code logs them.
+  var BLOCKS = [
+    { id: "2026-11-19#6", plan: "2026-11-19", kind: "work", text: "Task 6", s: -40, e: 50 },
+    { id: "2026-11-20#1", plan: "2026-11-20", kind: "work", text: "Task 1", s: 570, e: 630 },
+    { id: "2026-11-20#2", plan: "2026-11-20", kind: "break", text: "Break 2", s: 630, e: 650 },
+    { id: "2026-11-20#3", plan: "2026-11-20", kind: "work", text: "Task 3", s: 660, e: 700, canBePrivate: true },
+    { id: "2026-11-21#1", plan: "2026-11-21", kind: "work", text: "Task 1", s: 2220, e: 2280, tomorrow: true }
+  ];
+  var START = 0, LEN = 2400;
+  var st = { gen: "fresh", playing: false, timer: null };
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function stamp(m) {
+    var day = Math.floor(m / 1440), mm = m - day * 1440;
+    return "2026-11-" + pad(20 + day) + "T" + pad(Math.floor(mm / 60)) + ":" + pad(mm % 60) + ":00-05:00";
+  }
+  function short(m) { var s = stamp(m); return s.slice(11, 16) + (m >= 1440 ? " Nov 21" : m < 0 ? " Nov 19" : ""); }
+  function esc(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function genAt() { return st.gen === "fresh" ? 360 : 360 - 2880; }
+  function genUTC() { return st.gen === "fresh" ? "2026-11-20T11:00:00Z" : "2026-11-18T11:00:00Z"; }
+  function blocks() { return BLOCKS.filter(function (b) { return !b.tomorrow || $("d-tom").checked; }); }
+  function isPriv(b) { return !!b.canBePrivate && $("d-priv").checked; }
+  function display(b) { return isPriv(b) ? "Busy" : b.text; }          // Moment.displayText(for:)
+  function note(b) { return isPriv(b) ? " (private)" : ""; }           // Moment.privateNote
+
+  // Moment.resolve(feed:at:log:) — the ladder.
+  function resolve(t) {
+    var bs = blocks(), log = [], it = stamp(t);
+    var age = t - genAt(), stale = age > 26 * 60;                       // Feed.isStale: age > 26h
+    if (stale) log.push(["WARNING", "moment", "resolve at " + it + ": feed is stale, generated " + stamp(genAt()) + " (" + Math.trunc(age / 60) + "h ago, limit 26h)"]);
+    var cur = bs.filter(function (b) { return b.s <= t && t < b.e; });
+    if (cur.length) {
+      var b = cur[0];
+      log.push(["INFO", "moment", "resolve at " + it + ": in " + b.kind + " block " + b.id + note(b) + " until " + stamp(b.e)]);
+      return { rung: 0, log: log, m: { kind: b.kind === "work" ? "inBlock" : "inBreak", text: display(b), end: b.e, stale: stale } };
+    }
+    var fut = bs.filter(function (b) { return t < b.s && b.s < b.e; }).sort(function (a, b) { return a.s - b.s; });
+    if (fut.length) {
+      var n = fut[0];
+      log.push(["INFO", "moment", "resolve at " + it + ": no block is current; waiting for " + n.id + note(n) + " at " + stamp(n.s)]);
+      return { rung: 1, log: log, m: { kind: "waiting", text: display(n), start: n.s, end: n.e, stale: stale } };
+    }
+    if (stale) {
+      log.push(["INFO", "moment", "resolve at " + it + ": no block is current and none is still to come, and the feed is stale; can't refresh"]);
+      return { rung: 2, log: log, m: { kind: "cantRefresh" } };
+    }
+    log.push(["INFO", "moment", "resolve at " + it + ": no block is current and none is still to come; nothing left"]);
+    return { rung: 3, log: log, m: { kind: "nothingLeft" } };
+  }
+
+  function value(m) {
+    switch (m.kind) {
+      case "inBlock": return '.inBlock(text: "' + m.text + '", end: ' + short(m.end) + ", isStale: " + m.stale + ")";
+      case "inBreak": return '.inBreak(text: "' + m.text + '", end: ' + short(m.end) + ", isStale: " + m.stale + ")";
+      case "waiting": return '.waiting(text: "' + m.text + '", start: ' + short(m.start) + ", end: " + short(m.end) + ", isStale: " + m.stale + ")";
+      case "nothingLeft": return ".nothingLeft";
+      case "cantRefresh": return ".cantRefresh";
+    }
+  }
+  function card(m) {
+    switch (m.kind) {
+      case "inBlock": return ["Now", m.text, "until " + short(m.end)];
+      case "inBreak": return ["Break", m.text, "until " + short(m.end)];
+      case "waiting": return ["Next", m.text, "starts " + short(m.start)];
+      case "nothingLeft": return ["Done", "Nothing left", "no current or future block"];
+      case "cantRefresh": return ["Out of date", "Can't refresh", "open the app to fetch today's plan"];
+    }
+  }
+
+  function render() {
+    var t = parseInt($("d-t").value, 10), r = resolve(t), bs = blocks();
+    var stale = (t - genAt()) > 26 * 60;   // same test as Feed.isStale(at:)
+    $("d-clock").textContent = "Now: " + short(t) + " · feed age " + Math.trunc((t - genAt()) / 60) + "h";
+    var cur = bs.filter(function (b) { return b.s <= t && t < b.e; }).map(function (b) { return b.id; });
+    var h = "";
+    bs.forEach(function (b) {
+      var s = Math.max(b.s, START), l = (s - START) / LEN * 100, w = (b.e - s) / LEN * 100;
+      h += "<div class='b " + (b.kind === "work" ? "work" : "brk") + (isPriv(b) ? " priv" : "") + (stale ? " stale" : "") + (cur.indexOf(b.id) >= 0 ? " cur" : "") +
+           "' style='left:" + l + "%;width:" + w + "%' title='" + b.id + "'>" + esc(isPriv(b) ? "🔒" : b.text.replace("Task ", "T").replace("Break ", "Br")) + "</div>";
+    });
+    for (var m = 0; m <= LEN; m += 240) h += "<div class='hr' style='left:" + (m / LEN * 100) + "%'>" + short(m) + "</div>";
+    var staleAt = genAt() + 26 * 60;
+    if (staleAt > START && staleAt < LEN) h += "<div class='tick last' style='left:" + (staleAt / LEN * 100) + "%'></div><div class='lbl' style='left:" + (staleAt / LEN * 100) + "%'>stale after here</div>";
+    h += "<div class='now' style='left:" + (t / LEN * 100) + "%'><span>" + short(t) + "</span></div>";
+    $("d-view").innerHTML = h;
+    var bar = $("d-stalebar");
+    bar.style.display = stale ? "" : "none";
+    bar.innerHTML = "<b>Stale feed</b> (" + Math.trunc((t - genAt()) / 60) + "h old, limit 26h). Its blocks are drawn washed out with a red border. They still show, and only \"nothing left\" turns into \"can't refresh\".";
+
+    var rungs = ["1. A block is running", "2. A block starts later", "3. Feed over 26h old", "4. Nothing left"];
+    $("d-ladder").innerHTML = rungs.map(function (x, i) { return "<span class='rung" + (i === r.rung ? " hit" : i < r.rung ? " no" : "") + "'>" + x + "</span>"; }).join("");
+
+    var c = card(r.m);
+    var badge = stale && r.m.kind !== "cantRefresh" ? "<div class='badge stale'>stale feed: may be out of date</div>" : "";
+    $("d-card").innerHTML = "<h4>" + esc(c[0]) + "</h4><div class='big'>" + esc(c[1]) + "</div><div class='small'>" + esc(c[2]) + "</div>" + badge;
+    $("d-moment").textContent = "Moment.resolve(feedData:, at: " + short(t) + ")\n  -> " + value(r.m);
+
+    var plans = $("d-tom").checked ? ["2026-11-19", "2026-11-20", "2026-11-21"] : ["2026-11-19", "2026-11-20"];
+    var lines = [["INFO", "feed", "feed decoded: version=1 plans=" + plans.length + " blocks=" + bs.length + " dates=[" +
+      plans.map(function (d) { return '"' + d + '"'; }).join(", ") + "] generated_at=" + genUTC()]].concat(r.log);
+    $("d-log").innerHTML = lines.map(function (l) { return "<span class='lv-" + l[0] + "'>[" + l[0] + "] [" + l[1] + "]</span> " + esc(l[2]); }).join("\n");
+  }
+
+  $("d-t").addEventListener("input", render);
+  $("d-priv").addEventListener("change", render);
+  $("d-tom").addEventListener("change", render);
+  Array.prototype.forEach.call($("d-gen").querySelectorAll("button"), function (btn) {
+    btn.addEventListener("click", function () {
+      st.gen = btn.getAttribute("data-v");
+      Array.prototype.forEach.call($("d-gen").querySelectorAll("button"), function (x) { x.classList.toggle("on", x === btn); });
+      render();
+    });
+  });
+  $("d-play").addEventListener("click", function () {
+    st.playing = !st.playing;
+    $("d-play").classList.toggle("on", st.playing);
+    $("d-play").innerHTML = st.playing ? "&#10073;&#10073; Pause" : "&#9654; Play";
+    if (st.playing) {
+      st.timer = setInterval(function () {
+        var v = parseInt($("d-t").value, 10) + 10;
+        $("d-t").value = v > LEN ? 0 : v;
+        render();
+      }, 60);
+    } else clearInterval(st.timer);
+  });
+  render();
+
+  // Quiz: one try per question, then show why.
+  var right = 0, done = 0, qs = document.querySelectorAll(".q");
+  Array.prototype.forEach.call(qs, function (q) {
+    var answer = parseInt(q.getAttribute("data-answer"), 10), buttons = q.querySelectorAll("button");
+    Array.prototype.forEach.call(buttons, function (b, i) {
+      b.addEventListener("click", function () {
+        Array.prototype.forEach.call(buttons, function (x, j) { x.disabled = true; if (j === answer) x.classList.add("right"); });
+        if (i !== answer) b.classList.add("wrong"); else right++;
+        done++;
+        q.querySelector(".why").style.display = "block";
+        $("score").textContent = done === qs.length ? "Score: " + right + " / " + qs.length : right + " right so far";
+      });
+    });
+  });
+})();
+
+</script>
+</body>
+</html>

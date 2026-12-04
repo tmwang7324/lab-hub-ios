@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Hub: the Moment resolver, logging and tests</title>
+<style>
+  :root { --bg:#fbfaf7; --ink:#1d2330; --mute:#5b6577; --line:#dcd8cf; --blue:#2f5fd0; --green:#1f7a4d; --red:#b3372d; --amber:#a26a00; --code:#f1efe8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 780px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { font-size: 1.9rem; line-height:1.2; margin: .2em 0 .3em; }
+  h2 { font-size: 1.4rem; margin-top: 2.4em; border-top: 2px solid var(--line); padding-top: .8em; }
+  h3 { font-size: 1.1rem; margin-top: 1.8em; }
+  .sub { color: var(--mute); }
+  nav { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 10px 18px; margin: 18px 0; }
+  nav ol { margin: 4px 0; padding-left: 20px; }
+  a { color: var(--blue); }
+  pre { background: var(--code); border:1px solid var(--line); border-radius:8px; padding: 12px 14px; overflow-x:auto; white-space: pre; font-size: .85rem; line-height: 1.5; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  p code, li code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: .88em; }
+  .callout { border-left: 4px solid var(--blue); background:#fff; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 14px 0; }
+  .callout.swift { border-color: #e0662b; }
+  .callout.warn { border-color: var(--red); }
+  .callout b.t { display:block; font-size:.75rem; letter-spacing:.06em; text-transform: uppercase; color: var(--mute); margin-bottom: 2px; }
+  details { background:#fff; border:1px solid var(--line); border-radius:8px; padding: 8px 14px; margin: 14px 0; }
+  summary { cursor:pointer; font-weight:600; }
+  table { border-collapse: collapse; width:100%; font-size:.92rem; margin: 12px 0; }
+  th, td { border:1px solid var(--line); padding: 6px 9px; text-align:left; vertical-align: top; }
+  th { background:#f3f1ea; }
+
+  /* timeline diagram */
+  .tl { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 14px; margin: 16px 0; overflow-x:auto; }
+  .tl .axis { position:relative; height: 120px; min-width: 560px; }
+  .tl .blk { position:absolute; top: 34px; height: 34px; border-radius:6px; color:#fff; font-size:.75rem; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+  .tl .work { background: var(--blue); }
+  .tl .brk { background: #7a8a3a; }
+  .tl .gap { position:absolute; top: 34px; height:34px; border:1px dashed var(--mute); border-radius:6px; color:var(--mute); font-size:.72rem; display:flex; align-items:center; justify-content:center; }
+  .tl .tick { position:absolute; top: 76px; font-size:.7rem; color:var(--mute); transform: translateX(-50%); }
+  .tl .probe { position:absolute; top: 6px; width:2px; height: 66px; background: var(--red); }
+  .tl .probe span { position:absolute; top:-2px; left: 5px; font-size:.7rem; color: var(--red); white-space:nowrap; }
+  .legend { font-size:.85rem; color: var(--mute); margin-top: 4px; }
+
+  .flow { display:flex; flex-wrap:wrap; align-items:center; gap: 8px; margin: 14px 0; }
+  .flow .box { background:#fff; border:1px solid var(--line); border-radius:8px; padding: 8px 12px; font-size:.88rem; }
+  .flow .box small { display:block; color: var(--mute); }
+  .flow .arrow { color: var(--mute); font-size: 1.2rem; }
+  .flow .out { border-color: var(--green); }
+  .flow .bad { border-color: var(--red); }
+
+  .q { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 12px 16px; margin: 16px 0; }
+  .q p.qt { font-weight:600; margin: 0 0 8px; }
+  .q button { display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:8px; padding: 8px 12px; margin: 6px 0; font: inherit; cursor:pointer; }
+  .q button:hover:not(:disabled) { border-color: var(--blue); }
+  .q button.right { border-color: var(--green); background:#e8f5ee; }
+  .q button.wrong { border-color: var(--red); background:#fbeae8; }
+  .q .why { display:none; margin-top: 8px; font-size:.92rem; color: var(--ink); }
+  .rep { background:#fff; border:1px solid var(--line); border-radius:10px; padding: 4px 16px 10px; margin: 14px 0; }
+  .tag { display:inline-block; font-size:.72rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; border-radius:4px; padding:1px 6px; margin-right:6px; }
+  .tag.fixed { background:#e8f5ee; color: var(--green); }
+  .tag.left { background:#f6efdc; color: var(--amber); }
+  .tag.note { background:#e9eefb; color: var(--blue); }
+  .ref { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:.8em; background:#e9eefb; border-radius:4px; padding:0 4px; text-decoration:none; white-space:nowrap; }
+  .srcname { font: .75rem ui-monospace, Menlo, monospace; color: var(--mute); margin: 12px 0 -6px; }
+  pre.src { font-size:.8rem; }
+  pre.src .ln { display:inline-block; width:2.6em; color:#9aa3b2; user-select:none; margin-right:.6em; text-align:right; }
+  #score { font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+
+<p class="sub">Lab Hub iOS &middot; commits <code>6a3b628</code> and <code>c637192</code> (from <code>1ea7715</code>) &middot; tickets #2 and #3</p>
+<h1>How the lock screen decides what you're doing right now</h1>
+<p class="sub">Written for you, new to Swift, knowing Python, TypeScript and Java. About 10 minutes.</p>
+
+<nav>
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#background">Background: what was built and where it sits</a></li>
+    <li><a href="#intuition">Intuition: one instant, one answer</a></li>
+    <li><a href="#demo">Live demo: the same code, moving</a></li>
+    <li><a href="#walk">Code walkthrough</a>
+      <ol type="a">
+        <li><a href="#w-decode">Decoding the feed</a></li>
+        <li><a href="#w-moment">The Moment and the resolver</a></li>
+        <li><a href="#w-log">Logging</a></li>
+        <li><a href="#w-config">Config placeholders</a></li>
+        <li><a href="#w-tests">The tests</a></li>
+      </ol>
+    </li>
+    <li><a href="#review">What the code review caught</a></li>
+    <li><a href="#notcovered">Not covered here</a></li>
+    <li><a href="#quiz">Quiz</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="background">1. Background</h2>
+
+<details open>
+<summary>The big picture (skip if you know it)</summary>
+<p>Lab Hub is an iPhone app plus a lock screen widget. Every day your notes vault holds a <b>Plan</b>: a table of <b>Blocks</b> (task, start, end). A GitHub Action turns the plans into one file, <code>feed.json</code>. The phone reads only that file, so everything the phone shows comes from it.</p>
+<p>All of the thinking lives in a Swift <b>package</b> called <code>LabHubCore</code>. A Swift package is roughly a Python package or an npm package: a folder with a manifest (<code>Package.swift</code>, like <code>package.json</code>), source code, and tests. It has <b>no UI code</b>, so <code>swift test</code> runs it on your Mac with no phone and no Xcode project. The widget and app will import it later.</p>
+</details>
+
+<p>This change builds the core question of the product: <b>given the feed and an instant, what is the phone's answer?</b> The glossary calls that answer a <b>Moment</b>. It has five kinds (in a block, in a break, waiting, nothing left, can't refresh). This change delivers the first two. The rest are tickets #4 to #7.</p>
+
+<table>
+<tr><th>Ticket</th><th>What it did</th></tr>
+<tr><td>#2</td><td>Reviewed and committed the feed decoder (<code>Feed.swift</code>) and added the tests for how it handles odd input.</td></tr>
+<tr><td>#3</td><td>Added <code>Moment.resolve(feedData:at:)</code>: bytes plus an instant give "in a block" or "in a break".</td></tr>
+<tr><td>You asked for</td><td>Detailed logging, placeholders for your Apple and GitHub tokens, and unit, component, integration and end-to-end tests. These are extras beyond the tickets, so the review flagged them as "not asked for by an issue". You did ask for them.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="intuition">2. Intuition</h2>
+
+<p>The whole idea fits in one sentence: <b>a block is current if the instant is at or after its start and before its end.</b> Start is included, end is not. That "half-open" rule is what makes two back-to-back blocks hand over cleanly, with no instant where both apply and no instant where neither does.</p>
+
+<p>Toy day. Three blocks, one gap, and a red line for the instant we're asking about:</p>
+
+<div class="tl">
+  <div class="axis">
+    <!-- 09:00 to 13:00 = 240 min -> 0..100% ; 1 min = 0.4167% -->
+    <div class="blk work" style="left:6.25%;width:25%">Task 1  09:15-10:15</div>
+    <div class="blk brk"  style="left:31.25%;width:12.5%">Break 2</div>
+    <div class="gap"      style="left:43.75%;width:12.5%">gap</div>
+    <div class="blk work" style="left:56.25%;width:31.25%">Task 3  11:15-12:30</div>
+    <div class="probe" style="left:25%"><span>10:00</span></div>
+    <div class="tick" style="left:6.25%">9:15</div>
+    <div class="tick" style="left:31.25%">10:15</div>
+    <div class="tick" style="left:43.75%">10:45</div>
+    <div class="tick" style="left:56.25%">11:15</div>
+    <div class="tick" style="left:87.5%">12:30</div>
+  </div>
+  <div class="legend">Asking at 10:00 gives <b>in a block: Task 1</b>. At exactly 10:15 Task 1 is over and Break 2 has begun: <b>in a break</b>. At 11:00, inside the dashed gap, nothing is current, which is where tickets #4 to #6 take over (waiting, nothing left).</div>
+</div>
+
+<div class="flow">
+  <div class="box">feed bytes<small>Data from feed.json</small></div><div class="arrow">&rarr;</div>
+  <div class="box">Feed.decode<small>bytes become plans and blocks</small></div><div class="arrow">&rarr;</div>
+  <div class="box">flatten and filter<small>every block, any plan, that contains the instant</small></div><div class="arrow">&rarr;</div>
+  <div class="box out">Moment<small>.inBlock / .inBreak / nil</small></div>
+</div>
+
+<div class="callout">
+  <b class="t">Key idea</b>
+  Plans are not treated separately. All blocks from yesterday's, today's and tomorrow's plan go into one list, and the instant picks whichever contains it. That is why a block that runs past midnight, or a late block from yesterday's plan, needs no special case: times are absolute instants (the feed carries offsets like <code>-05:00</code>), so 23:30 to 00:30 is just a range on a line.
+</div>
+
+<!-- ============================================================ -->
+<style>
+  .demo { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:16px 0; }
+  .demo .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:8px 0; }
+  .demo label { font-size:.88rem; }
+  .demo .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .demo .seg button { border:0; background:#fff; padding:6px 10px; font:inherit; font-size:.85rem; cursor:pointer; border-right:1px solid var(--line); }
+  .demo .seg button:last-child { border-right:0; }
+  .demo .seg button.on { background:var(--blue); color:#fff; }
+  .demo .btn { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; font:inherit; font-size:.85rem; cursor:pointer; }
+  .demo .btn.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .demo input[type=range] { width:100%; }
+  .dtl { position:relative; height:104px; min-width:520px; margin-top:6px; }
+  .dtl .b { position:absolute; top:30px; height:34px; border-radius:6px; color:#fff; font-size:.72rem; display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; }
+  .dtl .b.work { background:var(--blue); } .dtl .b.brk { background:#7a8a3a; }
+  .dtl .b.cur { outline:3px solid #f2a900; }
+  .dtl .b.priv { background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.25) 0 6px,transparent 6px 12px); }
+  .dtl .now { position:absolute; top:6px; width:2px; height:70px; background:var(--red); }
+  .dtl .now span { position:absolute; top:-4px; left:4px; font-size:.72rem; color:var(--red); white-space:nowrap; background:#fff; }
+  .dtl .hr { position:absolute; top:80px; font-size:.68rem; color:var(--mute); transform:translateX(-50%); }
+  .dtl .tick { position:absolute; top:70px; width:1px; height:8px; background:#6b7a99; }
+  .dtl .tick.last { background:var(--green); height:12px; width:2px; top:66px; }
+  .dtl .lbl { position:absolute; top:92px; font-size:.68rem; color:var(--mute); }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:10px; }
+  @media (max-width:560px) { .cards { grid-template-columns:1fr; } }
+  .lock { background:#1d2330; color:#fff; border-radius:14px; padding:12px 14px; min-height:92px; border:3px solid transparent; }
+  .lock h4 { margin:0 0 4px; font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:#aab4c8; font-weight:600; }
+  .lock .big { font-size:1.15rem; font-weight:600; }
+  .lock .small { font-size:.82rem; color:#c9d2e3; margin-top:2px; }
+  .lock.diff { border-color:var(--red); }
+  .lock .badge { display:inline-block; margin-top:6px; font-size:.72rem; background:var(--red); color:#fff; border-radius:4px; padding:1px 6px; }
+  .lock .badge.ok { background:var(--green); } .lock .badge.plan { background:#6b4fd3; }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:.82rem; background:var(--code); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:8px 0; white-space:pre-wrap; word-break:break-word; }
+  .mono .lv-INFO { color:#1f5fa8; } .mono .lv-WARNING { color:var(--amber); font-weight:700; } .mono .lv-DEBUG { color:var(--mute); }
+  .demo .note { font-size:.84rem; color:var(--mute); }
+  .demo .planned { color:#6b4fd3; font-weight:600; }
+</style>
+
+<h2 id="demo">3. Live demo: the same code, moving</h2>
+<p>Everything above is static. Here the resolver runs in your browser. Drag the clock, press <b>Play</b>, and switch what you are looking at. <span class="note">This is a JavaScript copy of the Swift logic (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L32">Moment.swift:32</a>) so it can run on a web page. It is an illustration, not the Swift itself. The log lines use the exact format the Swift code writes.</span></p>
+
+<div class="demo" id="demo-root">
+  <div class="row">
+    <b>Day:</b>
+    <span class="seg" id="d-scen">
+      <button data-v="day" class="on">Ordinary day</button>
+      <button data-v="midnight">Past midnight</button>
+      <button data-v="overlap">Overlap (invalid)</button>
+    </span>
+  </div>
+
+  <div class="row">
+    <b>Surface:</b>
+    <span class="seg" id="d-surf">
+      <button data-v="phone" class="on">Phone, resolved now</button>
+      <button data-v="widget">Widget (iOS refresh)</button>
+      <button data-v="la">Live Activity <span class="planned">(planned)</span></button>
+    </span>
+  </div>
+
+  <div class="row" id="d-widgetopts">
+    <label>Widget refresh every
+      <select id="d-n"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">60 min</option></select>
+    </label>
+    <label><input type="checkbox" id="d-tl"> Pre-computed timeline entries at block edges <span class="note">(what we plan, ADR 0002)</span></label>
+  </div>
+  <div class="row" id="d-laopts" style="display:none">
+    <span class="note">Live Activity (ADR 0003, <b>not built</b>): a scheduled Action pushes the current state every 20 minutes. Between pushes the phone redraws "Ended &middot; next: &hellip;" on its own at the block's end. A block that <i>starts</i> between pushes shows up late.</span>
+  </div>
+
+  <div class="row">
+    <b>Code:</b>
+    <span class="seg" id="d-code">
+      <button data-v="today" class="on">Today's code (#2, #3)</button>
+      <button data-v="after">After tickets #4&ndash;#7 <span class="planned">(preview)</span></button>
+    </span>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="d-priv"> Mark one block <code>[private]</code></label>
+    <label id="d-stalebox" style="display:none"><input type="checkbox" id="d-stale"> Feed is more than 26 hours old <span class="note">(ticket #6)</span></label>
+  </div>
+
+  <div class="row">
+    <button class="btn" id="d-play">&#9654; Play</button>
+    <span class="note" id="d-clock"></span>
+  </div>
+  <input type="range" id="d-t" min="0" max="240" value="30" step="1">
+
+  <div style="overflow-x:auto"><div class="dtl" id="d-tl-view"></div></div>
+
+  <div class="cards">
+    <div class="lock" id="d-truth"></div>
+    <div class="lock" id="d-surface"></div>
+  </div>
+
+  <div class="mono" id="d-moment"></div>
+  <p class="note" style="margin:6px 0 2px">What <code>Moment.resolve</code> would write to the log at this instant (block ids only, never the task text):</p>
+  <div class="mono" id="d-log"></div>
+</div>
+
+<div class="callout">
+  <b class="t">What to try</b>
+  <ol style="margin:4px 0 0 18px; padding:0">
+    <li>Drag across <b>10:15</b> on the ordinary day. The block ends and the break starts on the same minute: exactly one answer, never zero or two.</li>
+    <li>Pick <b>Past midnight</b> and drag across 00:00. A block from yesterday's plan stays current after midnight.</li>
+    <li>Pick <b>Overlap</b>. Two blocks match, and the log warns while the first one wins.</li>
+    <li>Pick <b>Widget</b> with a 60 minute refresh and watch the right card go stale. Then tick the pre-computed timeline: the widget is right between refreshes without any network.</li>
+    <li>Pick <b>Live Activity</b> and look for the lag after a block starts between pushes (green ticks are pushes).</li>
+    <li>Tick <b>[private]</b>: today's code shows the real task (the known gap, <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L45">Moment.swift:45</a>). Switch to <b>After tickets</b> and it becomes "Busy".</li>
+  </ol>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var SCEN = {
+    day: { date: "2026-11-20", start: 9 * 60, len: 240, plans: ["2026-11-20"], blocks: [
+      { id: "2026-11-20#1", kind: "work", text: "Task 1", s: 9 * 60 + 15, e: 10 * 60 + 15 },
+      { id: "2026-11-20#2", kind: "break", text: "Break 2", s: 10 * 60 + 15, e: 10 * 60 + 45 },
+      { id: "2026-11-20#3", kind: "work", text: "Task 3", s: 11 * 60 + 15, e: 12 * 60 + 30, privIfOn: true }
+    ] },
+    midnight: { date: "2026-11-09", start: 22 * 60, len: 240, plans: ["2026-11-09", "2026-11-10"], blocks: [
+      { id: "2026-11-09#6", kind: "work", text: "Task 6", s: 22 * 60 + 10, e: 23 * 60 + 20 },
+      { id: "2026-11-09#7", kind: "work", text: "Task 7", s: 23 * 60 + 20, e: 24 * 60 + 50, privIfOn: true },
+      { id: "2026-11-10#1", kind: "work", text: "Task 1", s: 25 * 60 + 15, e: 25 * 60 + 45 }
+    ] },
+    overlap: { date: "2026-11-09", start: 21 * 60, len: 180, plans: ["2026-11-09"], blocks: [
+      { id: "2026-11-09#5", kind: "work", text: "Task 5", s: 21 * 60 + 20, e: 23 * 60 + 20 },
+      { id: "2026-11-09#6", kind: "work", text: "Task 6", s: 21 * 60 + 40, e: 23 * 60 + 10, privIfOn: true }
+    ] }
+  };
+  var st = { scen: "day", surf: "phone", code: "today", t: 30, playing: false, timer: null };
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function hm(m) { m = ((m % 1440) + 1440) % 1440; return pad(Math.floor(m / 60)) + ":" + pad(m % 60); }
+  function esc(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function sc() { return SCEN[st.scen]; }
+  function isPriv(b) { return $("d-priv").checked && b.privIfOn; }
+
+  // The Swift resolver (Moment.swift:32): start <= instant < end, across every plan.
+  function current(t) { return sc().blocks.filter(function (b) { return b.s <= t && t < b.e; }); }
+  function nextAfter(t) {
+    var f = sc().blocks.filter(function (b) { return b.s > t; });
+    f.sort(function (a, b) { return a.s - b.s; });
+    return f[0] || null;
+  }
+  function momentAt(t) {
+    var after = st.code === "after";
+    var cur = current(t);
+    if (cur.length) {
+      var b = cur[0];
+      var hide = after && isPriv(b);
+      return { kind: b.kind === "work" ? "inBlock" : "inBreak", text: hide ? "Busy" : b.text, end: b.e,
+               leak: !after && isPriv(b), blockId: b.id, count: cur.length, ids: cur.map(function (x) { return x.id; }) };
+    }
+    if (!after) return { kind: "nil" };
+    var nx = nextAfter(t);
+    if (nx) return { kind: "waiting", text: isPriv(nx) ? "Busy" : nx.text, start: nx.s, end: nx.e };
+    return $("d-stale").checked ? { kind: "cantRefresh" } : { kind: "nothingLeft" };
+  }
+
+  function valueString(m) {
+    switch (m.kind) {
+      case "inBlock": return '.inBlock(text: "' + m.text + '", end: ' + hm(m.end) + ")";
+      case "inBreak": return '.inBreak(text: "' + m.text + '", end: ' + hm(m.end) + ")";
+      case "nil": return "nil   // no block is current (today's code)";
+      case "waiting": return '.waiting(next: "' + m.text + '", at: ' + hm(m.start) + ")   // ticket #4";
+      case "nothingLeft": return ".nothingLeft   // ticket #5";
+      case "cantRefresh": return ".cantRefresh   // ticket #6";
+    }
+  }
+  function cardText(m) {
+    switch (m.kind) {
+      case "inBlock": return ["Now: " + m.text, "until " + hm(m.end)];
+      case "inBreak": return ["Break: " + m.text, "until " + hm(m.end)];
+      case "nil": return ["(nothing to show)", "the resolver returned nil"];
+      case "waiting": return ["Next: " + m.text, "starts " + hm(m.start)];
+      case "nothingLeft": return ["Nothing left", "no current or future block"];
+      case "cantRefresh": return ["Can't refresh", "open the app"];
+    }
+  }
+  function sameCard(a, b) { return cardText(a).join("|") === cardText(b).join("|"); }
+
+  function surfaceState(t) {
+    var n = parseInt($("d-n").value, 10), start = sc().start;
+    if (st.surf === "phone") return { m: momentAt(t), cap: "Phone resolves at the instant it is asked: always right.", asof: t };
+    if (st.surf === "widget") {
+      var r = start + Math.floor((t - start) / n) * n;
+      if ($("d-tl").checked) return { m: momentAt(t), cap: "Timeline entry computed at the " + hm(r) + " refresh for this very minute: right with no network.", asof: r };
+      return { m: momentAt(r), cap: "Widget shows what it computed at its last refresh, " + hm(r) + ". It can be up to " + n + " min behind.", asof: r };
+    }
+    // Live Activity (planned): pushes every 20 minutes; at a block's end the phone redraws "Ended" locally.
+    var p = start + Math.floor((t - start) / 20) * 20;
+    var m = momentAt(p);
+    if ((m.kind === "inBlock" || m.kind === "inBreak") && t >= m.end) {
+      var nx = sc().blocks.filter(function (b) { return b.s >= m.end; }).sort(function (a, b) { return a.s - b.s; })[0];
+      var txt = nx ? (st.code === "after" ? "Ended · next: " + (isPriv(nx) ? "Busy" : nx.text) + " · " + hm(nx.s) : null) : "Ended";
+      return { m: { kind: "la-ended", text: txt || "Ended", raw: true }, cap: "Last push " + hm(p) + ". The block's stale date passed, so the phone drew “Ended” itself, with no network.", asof: p };
+    }
+    return { m: m, cap: "Last push at " + hm(p) + ", next at " + hm(p + 20) + ". A block that starts before then shows late.", asof: p };
+  }
+
+  function drawCard(el, title, m, cap, diff) {
+    var c = m.kind === "la-ended" ? [m.text, "(drawn by the phone)"] : cardText(m);
+    var h = "<h4>" + esc(title) + "</h4><div class='big'>" + esc(c[0]) + "</div><div class='small'>" + esc(c[1]) + "</div>";
+    if (m.leak) h += "<div class='badge'>LEAK: ticket #7 not built, a locked phone would show this task</div>";
+    if (m.kind === "waiting" || m.kind === "nothingLeft" || m.kind === "cantRefresh") h += "<div class='badge plan'>planned behaviour</div>";
+    if (cap) h += "<div class='small' style='margin-top:6px'>" + esc(cap) + "</div>";
+    if (diff === true) h += "<div class='badge'>out of date</div>";
+    if (diff === false) h += "<div class='badge ok'>matches</div>";
+    el.className = "lock" + (diff === true ? " diff" : "");
+    el.innerHTML = h;
+  }
+
+  function render() {
+    var S = sc(), t = S.start + st.t, after = st.code === "after";
+    $("d-t").max = S.len; $("d-t").value = st.t;
+    $("d-stalebox").style.display = after ? "" : "none";
+    $("d-widgetopts").style.display = st.surf === "widget" ? "" : "none";
+    $("d-laopts").style.display = st.surf === "la" ? "" : "none";
+    $("d-clock").textContent = "Now: " + hm(t) + (t >= 1440 ? " (next day)" : "");
+
+    // timeline
+    var v = $("d-tl-view"), h = "", cur = current(t).map(function (b) { return b.id; });
+    S.blocks.forEach(function (b) {
+      var l = (b.s - S.start) / S.len * 100, w = (b.e - b.s) / S.len * 100;
+      h += "<div class='b " + (b.kind === "work" ? "work" : "brk") + (isPriv(b) ? " priv" : "") + (cur.indexOf(b.id) >= 0 ? " cur" : "") +
+           "' style='left:" + l + "%;width:" + w + "%' title='" + b.id + "'>" + esc(b.text) + (isPriv(b) ? " 🔒" : "") + " " + hm(b.s) + "–" + hm(b.e) + "</div>";
+    });
+    for (var m = S.start; m <= S.start + S.len; m += 30) {
+      var x = (m - S.start) / S.len * 100;
+      h += "<div class='hr' style='left:" + x + "%'>" + hm(m) + "</div>";
+    }
+    var step = st.surf === "widget" ? parseInt($("d-n").value, 10) : st.surf === "la" ? 20 : 0;
+    if (step) {
+      var lastTick = S.start + Math.floor((t - S.start) / step) * step;
+      for (var k = S.start; k <= S.start + S.len; k += step) {
+        h += "<div class='tick" + (k === lastTick ? " last" : "") + "' style='left:" + ((k - S.start) / S.len * 100) + "%'></div>";
+      }
+      h += "<div class='lbl' style='left:0'>" + (st.surf === "widget" ? "ticks: iOS widget refreshes" : "ticks: scheduled pushes") + " (green = last one)</div>";
+    }
+    h += "<div class='now' style='left:" + st.t / S.len * 100 + "%'><span>" + hm(t) + "</span></div>";
+    v.innerHTML = h;
+
+    // cards
+    var truth = momentAt(t), surf = surfaceState(t);
+    drawCard($("d-truth"), "What it should say right now", truth, "", null);
+    var same = surf.m.kind === "la-ended" ? (truth.kind !== "inBlock" && truth.kind !== "inBreak") : sameCard(truth, surf.m);
+    drawCard($("d-surface"), st.surf === "phone" ? "Phone (resolved now)" : st.surf === "widget" ? "Widget on the lock screen" : "Live Activity (planned)", surf.m, surf.cap, st.surf === "phone" ? null : !same);
+
+    $("d-moment").textContent = "Moment.resolve(feedData:, at: " + hm(t) + ")  ->  " + valueString(truth);
+
+    // log lines in the exact Swift format (block ids only)
+    var blocks = S.blocks.length, lines = [];
+    lines.push(["INFO", "feed", "feed decoded: version=1 plans=" + S.plans.length + " blocks=" + blocks + " dates=[" + S.plans.map(function (d) { return '"' + d + '"'; }).join(", ") + "]"]);
+    var c = current(t), stamp = (t >= 1440 ? "2026-11-" + pad(parseInt(S.date.slice(8), 10) + 1) : S.date) + "T" + hm(t) + ":00-05:00";
+    if (!c.length) lines.push(["INFO", "moment", "resolve at " + stamp + ": no block is current"]);
+    else {
+      if (c.length > 1) lines.push(["WARNING", "moment", "resolve at " + stamp + ": " + c.length + " blocks overlap (" + c.map(function (b) { return b.id; }).join(", ") + "); using " + c[0].id]);
+      lines.push(["INFO", "moment", "resolve at " + stamp + ": in " + c[0].kind + " block " + c[0].id + " until " + hm(c[0].e)]);
+    }
+    $("d-log").innerHTML = lines.map(function (l) { return "<span class='lv-" + l[0] + "'>[" + l[0] + "] [" + l[1] + "]</span> " + esc(l[2]); }).join("\n");
+  }
+
+  function seg(id, key, after) {
+    $(id).addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      Array.prototype.forEach.call($(id).children, function (x) { x.classList.remove("on"); });
+      b.classList.add("on"); st[key] = b.getAttribute("data-v");
+      if (after) after();
+      render();
+    });
+  }
+  seg("d-scen", "scen", function () { st.t = Math.min(st.t, sc().len); });
+  seg("d-surf", "surf"); seg("d-code", "code");
+  ["d-n", "d-tl", "d-priv", "d-stale"].forEach(function (id) { $(id).addEventListener("change", render); });
+  $("d-t").addEventListener("input", function () { st.t = parseInt(this.value, 10); render(); });
+  $("d-play").addEventListener("click", function () {
+    st.playing = !st.playing;
+    $("d-play").innerHTML = st.playing ? "&#10074;&#10074; Pause" : "&#9654; Play";
+    clearInterval(st.timer);
+    if (st.playing) st.timer = setInterval(function () {
+      if (st.t >= sc().len) { st.t = 0; }
+      else st.t += 1;
+      $("d-t").value = st.t; render();
+    }, 110);
+  });
+  render();
+})();
+</script>
+
+<!-- ============================================================ -->
+<h2 id="walk">4. Code walkthrough</h2>
+<p class="sub">Every excerpt below is copied from the real file at the commit this page describes. Line numbers link to the source (open the page from the repo folder).</p>
+
+<h3 id="w-decode">4a. Decoding the feed (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L1">Feed.swift:1</a>)</h3>
+
+<p>Swift's answer to "<code>JSON.parse</code> plus a type" is the <code>Decodable</code> protocol. You declare a <code>struct</code> whose fields match the JSON, and <code>JSONDecoder</code> fills it in or throws. The model is three nested types: <code>Feed</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L6">Feed.swift:6</a>) holds <code>Plan</code>s (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L61">Feed.swift:61</a>), which hold <code>Block</code>s (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L79">Feed.swift:79</a>). The JSON key is <code>days</code>, but the code calls it <code>plans</code> to match the glossary: <a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L10">Feed.swift:10&ndash;13</a>.</p>
+
+<p>The interesting part is two fields that must be <i>forgiving</i>, and one that must not be:</p>
+<div class="srcname">Feed.swift</div><pre class="src"><code><span class="ln">132</span>            doneTest = try c.decode(String.self, forKey: .doneTest)
+<span class="ln">133</span>            actualEnd = try c.decodeIfPresent(String.self, forKey: .actualEnd)
+<span class="ln">134</span>            status = try? c.decode(Status.self, forKey: .status)
+<span class="ln">135</span>            kind = try c.decode(Kind.self, forKey: .kind)
+<span class="ln">136</span>            isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+<span class="ln">137</span>        }</code></pre>
+
+<ul>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L134">Feed.swift:134</a></b>: <code>try?</code> turns "this might throw" into "give me an optional". An unknown, null or missing <code>status</code> becomes <code>nil</code> instead of failing the whole feed, so a new status invented later by the generator can't break the app. Tested at <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/FeedDecodingContractTests.swift#L17">FeedDecodingContractTests.swift:17</a>.</li>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L136">Feed.swift:136</a></b>: <code>decodeIfPresent(...) ?? false</code> says "if <code>private</code> is missing, use <code>false</code>". <code>??</code> is the nil-coalescing operator, the same job as <code>??</code> in TypeScript or <code>x or default</code> in Python.</li>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L135">Feed.swift:135</a></b>: the plain <code>try</code> on <code>kind</code> throws on an unknown kind. A malformed feed must fail loudly, not display as a plan.</li>
+</ul>
+
+<div class="callout swift">
+  <b class="t">Swift note: struct, enum and optionals</b>
+  <code>Block.Kind</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L84">Feed.swift:84&ndash;87</a>) is an <code>enum</code> with a <code>String</code> raw value. Decoding <code>"work"</code> picks <code>.work</code> automatically, and any other string throws. Think of a TypeScript union <code>"work" | "break"</code> that the compiler enforces. <code>Status?</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L113">Feed.swift:113</a>) is an <b>optional</b>: either a <code>Status</code> or <code>nil</code>, and the compiler forces you to deal with <code>nil</code> before using it. Java's <code>Optional</code> is the nearest idea, but in Swift it's built into the language.
+</div>
+
+<p>A <code>Block</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L83">Feed.swift:83</a>) is two things: a <code>Wire</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L103">Feed.swift:103&ndash;116</a>), which mirrors one row of the JSON field for field, and the <b>date of its plan</b> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L93">Feed.swift:93&ndash;95</a>), which the feed doesn't repeat on each row. <code>Plan</code> builds each block from the two (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L69">Feed.swift:69&ndash;75</a>), and that's how a block gets its id, <code>"2026-11-20#1"</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L97">Feed.swift:97</a>): plan date plus row.</p>
+<div class="callout swift">
+  <b class="t">Swift note: <code>@dynamicMemberLookup</code></b>
+  Because a block holds a <code>Wire</code>, <code>block.start</code> would normally need to be <code>block.wire.start</code>. The <code>@dynamicMemberLookup</code> attribute on <a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L82">Feed.swift:82</a> plus the <code>subscript(dynamicMember:)</code> at <a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L99">Feed.swift:99&ndash;101</a> tells Swift: "if someone asks me for a property I don't have, look it up on <code>wire</code>". It is checked at compile time, so a typo is still an error. The nearest idea is a JavaScript <code>Proxy</code> that forwards property reads, or Python's <code>__getattr__</code>, except Swift checks the names before the program runs.
+</div>
+<div class="srcname">Feed.swift</div><pre class="src"><code><span class="ln"> 69</span>    init(from decoder: Decoder) throws {
+<span class="ln"> 70</span>        let container = try decoder.container(keyedBy: CodingKeys.self)
+<span class="ln"> 71</span>        let date = try container.decode(String.self, forKey: .date)
+<span class="ln"> 72</span>        self.date = date
+<span class="ln"> 73</span>        blocks = try container.decode([Block.Wire].self, forKey: .blocks)
+<span class="ln"> 74</span>            .map { Block(date: date, wire: $0) }
+<span class="ln"> 75</span>    }</code></pre>
+
+<p><code>Feed.decode</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L19">Feed.swift:19&ndash;38</a>) wraps the decoder and logs either what it found or <i>exactly which field</i> broke (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L35">Feed.swift:35</a>), using <code>describe</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L41">Feed.swift:41&ndash;57</a>) to turn Swift's <code>DecodingError</code> into text like:</p>
+<pre>feed decode failed (… bytes): bad data at days[1].blocks[0].kind: Cannot initialize Kind from invalid String value meeting</pre>
+
+<h3 id="w-moment">4b. The Moment and the resolver (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L1">Moment.swift:1</a>)</h3>
+
+<div class="srcname">Moment.swift</div><pre class="src"><code><span class="ln"> 11</span>public enum Moment: Equatable, Sendable {
+<span class="ln"> 12</span>    /// Inside a work block.
+<span class="ln"> 13</span>    case inBlock(text: String, end: Date)
+<span class="ln"> 14</span>    /// Inside a break.
+<span class="ln"> 15</span>    case inBreak(text: String, end: Date)</code></pre>
+
+<div class="callout swift">
+  <b class="t">Swift note: enums carry data</b>
+  A Swift <code>enum</code> case can hold values (<b>associated values</b>). <code>.inBlock(text:end:)</code> is one variant that carries a string and a date. The closest match is a TypeScript discriminated union (<code>{kind:"inBlock", text, end} | {kind:"inBreak", ...}</code>) or Java sealed interfaces with records. <code>Equatable</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L11">Moment.swift:11</a>) lets the tests write <code>moment == .inBlock(text: "Task 1", end: ...)</code>; Swift writes the comparison code for you. <code>Sendable</code> promises the value is safe to hand between threads.
+</div>
+
+<p>The public entry point is two lines (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L23">Moment.swift:23&ndash;26</a>): decode, then resolve. The resolver itself is short, and the whole product rule is line <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L32">Moment.swift:32</a>:</p>
+<div class="srcname">Moment.swift</div><pre class="src"><code><span class="ln"> 28</span>    static func resolve(feed: Feed, at instant: Date, log: LabHubLog) -&gt; Moment? {
+<span class="ln"> 29</span>        let instantText = Self.formattedForLog(instant)
+<span class="ln"> 30</span>        // A block is current from its start up to, but not including, its end. A block whose end is
+<span class="ln"> 31</span>        // not after its start therefore never matches. Plans are not treated separately.
+<span class="ln"> 32</span>        let current = feed.plans.flatMap(\.blocks).filter { $0.start &lt;= instant &amp;&amp; instant &lt; $0.end }
+<span class="ln"> 33</span>
+<span class="ln"> 34</span>        guard let block = current.first else {
+<span class="ln"> 35</span>            log.info(.moment, &quot;resolve at \(instantText): no block is current&quot;)
+<span class="ln"> 36</span>            return nil
+<span class="ln"> 37</span>        }
+<span class="ln"> 38</span>        if current.count &gt; 1 {
+<span class="ln"> 39</span>            // Overlap is a mistake in the vault (CONTEXT.md, Plan). Use the first, but say so.
+<span class="ln"> 40</span>            log.warning(.moment, &quot;resolve at \(instantText): \(current.count) blocks overlap (\(current.map(\.id).joined(separator: &quot;, &quot;))); using \(block.id)&quot;)
+<span class="ln"> 41</span>        }
+<span class="ln"> 42</span>        log.info(.moment, &quot;resolve at \(instantText): in \(block.kind.rawValue) block \(block.id) until \(Self.formattedForLog(block.end))&quot;)
+<span class="ln"> 43</span>
+<span class="ln"> 44</span>        switch block.kind {
+<span class="ln"> 45</span>        case .work: return .inBlock(text: block.task, end: block.end)
+<span class="ln"> 46</span>        case .break: return .inBreak(text: block.task, end: block.end)
+<span class="ln"> 47</span>        }
+<span class="ln"> 48</span>    }</code></pre>
+
+<ul>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L32">Moment.swift:32</a></b>: <code>flatMap(\.blocks)</code> turns "a list of plans, each with blocks" into "one list of blocks". <code>\.blocks</code> is a <b>key path</b>, "the <code>blocks</code> property of whatever you're given". In TypeScript: <code>plans.flatMap(p =&gt; p.blocks)</code>. The <code>{ $0.start &lt;= ... }</code> closure is <code>x =&gt; ...</code> with <code>$0</code> as the implicit <code>x</code>.</li>
+<li>Because the test is <code>start &lt;= instant &amp;&amp; instant &lt; end</code>, a block whose end is not after its start can <i>never</i> match, with no extra check. Pinned by the tests at <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/MomentTests.swift#L33">MomentTests.swift:33</a> (exact end), <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/MomentTests.swift#L47">MomentTests.swift:47</a> (back-to-back), <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/MomentTests.swift#L71">MomentTests.swift:71</a> (midnight) and <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/MomentTests.swift#L78">MomentTests.swift:78</a> (yesterday's late block).</li>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L34">Moment.swift:34&ndash;37</a></b>: <code>guard let block = current.first else { ... return nil }</code> unwraps the optional. If nothing matches, <code>first</code> is <code>nil</code> and we leave early; after the guard, <code>block</code> is a real value. Swift's favourite way to avoid nested <code>if</code>s.</li>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L38">Moment.swift:38&ndash;41</a></b>: if more than one block matches (a mistake in the vault), take the first and log a warning naming both ids.</li>
+<li><b><a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L44">Moment.swift:44&ndash;47</a></b>: a <code>switch</code> on <code>block.kind</code> must cover every case, or it won't compile. Add a third kind later and the compiler points here.</li>
+</ul>
+
+<div class="callout warn">
+  <b class="t">Edge case: the return type is <code>Moment?</code></b>
+  When no block is current the function returns <code>nil</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L28">Moment.swift:28</a>, <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L36">Moment.swift:36</a>). That is a deliberate stopgap: tickets #4 to #6 will replace it with the waiting, nothing-left and can't-refresh Moments. The demo above shows both behaviours with its "After tickets #4&ndash;#6" switch.
+</div>
+
+<div class="callout warn">
+  <b class="t">Known gap: private blocks</b>
+  Line <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L45">Moment.swift:45</a> returns <code>block.task</code> for every block and never reads <code>isPrivate</code>. Ticket #7 adds the "Busy" rule. The warning at <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L9">Moment.swift:9&ndash;10</a> says so. Tick "Mark Task 3 as [private]" in the demo to see what a lock screen would show today.
+</div>
+
+<h3 id="w-log">4c. Logging (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L1">Logging.swift:1</a>)</h3>
+
+<p>Every message goes through one type, <code>LabHubLog</code>, which writes each line to <b>sinks</b>: <code>OSLogSink</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L61">Logging.swift:61&ndash;74</a>) writes to Apple's unified log (Xcode console, Console.app, filter <code>com.labhub.core</code>); <code>StderrSink</code> prints to a terminal. The shared log turns stderr on when <code>LABHUB_LOG_STDERR=1</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L99">Logging.swift:99&ndash;103</a>); the <code>labhub-moment</code> tool always uses it.</p>
+
+<p>Two rules protect you: <b>log block ids (<code>2026-11-20#1</code>), never plan text</b>, and <b>never a secret's value</b>. A test runs the resolver every 7 minutes over every fixture and fails if any log line contains a task, priority or done-test string (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/DiagnosticsTests.swift#L117">DiagnosticsTests.swift:117</a>).</p>
+
+<div class="srcname">Logging.swift</div><pre class="src"><code><span class="ln">105</span>    public func log(_ level: LogLevel, _ category: LogCategory, _ message: @autoclosure () -&gt; String) {
+<span class="ln">106</span>        guard level &gt;= minimumLevel, !sinks.isEmpty else { return }
+<span class="ln">107</span>        let entry = LogEntry(level: level, category: category, message: message())
+<span class="ln">108</span>        for sink in sinks { sink.write(entry) }
+<span class="ln">109</span>    }
+<span class="ln">110</span></code></pre>
+
+<div class="callout swift">
+  <b class="t">Swift note: <code>@autoclosure</code></b>
+  The caller writes <code>log.debug(.feed, "decoded \(big)")</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L111">Logging.swift:111</a>) as if passing a normal string, but Swift wraps it in a function and only runs it if the level passes the filter at <a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L106">Logging.swift:106</a>. It's like passing <code>() =&gt; "decoded " + big</code> in TypeScript, without writing the arrow. <a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/LoggingTests.swift#L36">LoggingTests.swift:36</a> checks that a dropped message is never even built.
+</div>
+
+<p>The log is passed in as a parameter (<code>log: LabHubLog = .shared</code>, <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L23">Moment.swift:23</a>) rather than being a global. Each test passes its own recording log, so tests running in parallel can't see each other's lines. It's dependency injection, as in Java.</p>
+
+<h3 id="w-config">4d. Config placeholders (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L1">AppConfig.swift:1</a>, <code>Config/Secrets.example.xcconfig</code>)</h3>
+
+<p><code>Config/Secrets.example.xcconfig</code> lists your Apple team id, bundle id, app group, keychain group and GitHub token as <code>YOUR_..._HERE</code>. You copy it to <code>Secrets.xcconfig</code>, which is gitignored. <code>AppConfig.validate</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L37">AppConfig.swift:37</a>) checks each value and logs one of three reasons: <b>missing</b>, <b>still the placeholder</b> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L85">AppConfig.swift:85&ndash;87</a>), or <b>wrong shape</b> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L89">AppConfig.swift:89&ndash;101</a>: a team id is 10 letters and digits, a token starts with <code>github_pat_</code>). For the token it logs only "set, length N, starts with github_pat_" (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L104">AppConfig.swift:104&ndash;108</a>).</p>
+<div class="srcname">AppConfig.swift</div><pre class="src"><code><span class="ln"> 89</span>    private static func isWellFormed(_ value: String, for key: Key) -&gt; Bool {
+<span class="ln"> 90</span>        switch key {
+<span class="ln"> 91</span>        case .appleTeamID:
+<span class="ln"> 92</span>            return value.count == 10 &amp;&amp; value.allSatisfy { $0.isASCII &amp;&amp; ($0.isUppercase || $0.isNumber) }
+<span class="ln"> 93</span>        case .bundleID, .keychainGroup:
+<span class="ln"> 94</span>            return value.contains(&quot;.&quot;) &amp;&amp; !value.contains(&quot; &quot;)
+<span class="ln"> 95</span>        case .appGroup:
+<span class="ln"> 96</span>            return value.hasPrefix(&quot;group.&quot;) &amp;&amp; value.count &gt; &quot;group.&quot;.count &amp;&amp; !value.contains(&quot; &quot;)
+<span class="ln"> 97</span>        case .githubToken:
+<span class="ln"> 98</span>            guard let prefix = tokenPrefixes.first(where: value.hasPrefix) else { return false }
+<span class="ln"> 99</span>            return value.count - prefix.count &gt;= 10
+<span class="ln">100</span>        }
+<span class="ln">101</span>    }</code></pre>
+<div class="callout">
+  <b class="t">What isn't here</b>
+  No network code exists yet, so nothing calls GitHub with the token, and the APNs <code>.p8</code> signing key never goes in this app (ADR 0002: it lives in the vault repo's secrets). A native iPhone app can't produce a CORS error, which is a browser rule. A bad token would show as an HTTP 401 or 403 under the <code>network</code> log category once that code exists.
+</div>
+
+<h3 id="w-tests">4e. The tests</h3>
+
+<p>Tests use <b>Swift Testing</b>: <code>@Suite</code> groups, <code>@Test</code> functions, <code>#expect(...)</code> assertions, like pytest or Jest. <code>arguments:</code> on a test runs it once per value, like <code>pytest.mark.parametrize</code>.</p>
+
+<table>
+<tr><th>Level</th><th>What it checks</th><th>Where</th></tr>
+<tr><td>Unit</td><td>Decoder contract, logging levels and formatting, config rules</td><td><code>FeedDecodingContractTests</code>, <code>LoggingTests</code>, <code>AppConfigTests</code></td></tr>
+<tr><td>Component</td><td>The resolver over real fixtures: boundaries, midnight, yesterday's plan, status, overlap</td><td><code>MomentTests</code></td></tr>
+<tr><td>Integration</td><td>Bytes from disk through decode, resolve and log together; time zones; 50 concurrent calls (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/IntegrationTests.swift#L66">IntegrationTests.swift:66</a>)</td><td><code>IntegrationTests</code>, <code>DiagnosticsTests</code></td></tr>
+<tr><td>End to end</td><td>Runs the real <code>labhub-moment</code> program as a separate process; sweeps every minute (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/EndToEndTests.swift#L199">EndToEndTests.swift:199</a>) and every block edge (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/EndToEndTests.swift#L217">EndToEndTests.swift:217</a>) of all three fixtures</td><td><code>EndToEndTests</code></td></tr>
+<tr><td>Safety</td><td>Every free-text field in every fixture is a placeholder (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/FixtureLeakTests.swift#L36">FixtureLeakTests.swift:36</a>)</td><td><code>FixtureLeakTests</code></td></tr>
+</table>
+
+<p>Two techniques worth stealing:</p>
+<ul>
+<li><b>Mutated fixtures</b> (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/Fixture.swift#L24">Fixture.swift:24</a>). Instead of hand-writing broken JSON, a test loads a real fixture, changes one field (<code>kind = "meeting"</code>) and re-encodes it, so the input keeps the real shape.</li>
+<li><b>An independent oracle</b> (<a class="ref" href="../LabHubCore/Tests/LabHubCoreTests/EndToEndTests.swift#L166">EndToEndTests.swift:166</a>). The sweep doesn't reuse the resolver's logic to compute the expected answer, which would pass by construction. It re-reads the raw JSON with <code>JSONSerialization</code> and does the interval check itself.</li>
+</ul>
+<p>After writing the tests, the code was deliberately broken in small ways (flip <code>&lt;=</code> to <code>&lt;</code>, swallow an unknown kind, log a task name) to confirm each break makes a test fail. Several tests passed on the first run because the code already existed, so that's how we knew they weren't empty.</p>
+
+<!-- ============================================================ -->
+<h2 id="review">5. What the code review caught</h2>
+
+<p>A fresh reviewer, with none of the context above, read the diff against the tickets. The most important finding was real:</p>
+
+<div class="callout warn">
+  <b class="t">Fixture leak</b>
+  Two committed fixtures still held real text in their <code>window</code> field, including an employer name and commute notes, in a public repo. The sanitizer script never touched <code>window</code> and copied unknown fields through unchanged. Fixed: <code>window</code> keeps only the time ranges, <code>actual_end</code> must look like a time, the script stops on any field it doesn't know, and <code>FixtureLeakTests</code> is the leak check the ADR required.
+</div>
+
+<p>The old text was in two earlier <i>local</i> commits. They were squashed into <code>6a3b628</code> before anything was pushed, so no reachable commit contains it.</p>
+
+<p>Fixed afterwards: <code>Block</code> now holds its <code>Wire</code>, and four vague names were renamed. Still left: <code>OSLogSink</code> has a four-way switch and <code>AppConfig.Key</code> is branched on three times. Findings that wait on tickets #4 to #7 are marked <i>resolved</i> and tracked there.</p>
+
+
+<h3>Full reports from the isolated reviewer</h3>
+<p class="sub">Shown as received, lightly cleaned. Standards and Spec are separate on purpose, so they are not merged or ranked. Quoted personal text is redacted.</p>
+
+<div class="rep">
+<h3>Standards</h3>
+<p>The repo has no CODING_STANDARDS.md or CONTRIBUTING.md. The standards are CONTEXT.md, ADR 0001&ndash;0004 and the README.</p>
+<p><b>Hard violations</b></p>
+<ol>
+<li><span class="tag fixed">fixed</span><b>Fixture leak (ADR 0004).</b> The ADR says sanitized fixtures replace "all text with placeholders", and that fixtures are committed only after a leak check.
+  <ul>
+  <li><code>feed-2026-11-10.json:125</code> still contained a <code>window</code> value with <i>[redacted: a real employer name and commute details]</i> in a public repo.</li>
+  <li><code>feed-2026-11-23.json:92</code> had unsanitized free text in <code>window</code>.</li>
+  <li>Root cause: <code>sanitize_day()</code> never touches <code>window</code>. <code>actual_end</code> is free text too and the script passes it through (today's values are harmless, but nothing guarantees that).</li>
+  <li><code>sanitize_block</code> and <code>sanitize_day</code> copy with <code>dict(...)</code> and overwrite known fields, so any field the generator adds later leaks by default. An allowlist, or an assertion that no unexpected string survives, would be safer.</li>
+  <li>No leak check existed in the repo, and the README didn't mention one.</li>
+  </ul></li>
+<li><span class="tag fixed">fixed (doc only)</span><b>Private block rule (CONTEXT.md, ADR 0003).</b> The <code>Moment</code> comment said <code>text</code> is "already safe to show without unlocking", but <code>resolve</code> returns <code>block.task</code> for every block and never reads <code>isPrivate</code>. If #3 meant to leave this to a later ticket, the comment was wrong. <code>labhub-moment</code> also prints the raw task to stdout, which is fine for a dev tool but should say so.
+  <br><span class="tag fixed">resolved &rarr; #7</span>The behaviour itself is ticket #7.</li>
+</ol>
+<p><b>Minor standards points</b></p>
+<ul>
+<li>Glossary use is consistent: <code>Plan</code> maps from the JSON key <code>days</code>, and <code>Moment</code> and <code>Block.Status</code> are used correctly.</li>
+<li><code>Moment</code> has only <code>inBlock</code> and <code>inBreak</code>, a partial match to the glossary. The comment names #4 to #6 as the follow-up. <span class="tag fixed">resolved &rarr; #4&ndash;#6</span></li>
+<li><code>Feed.supportedVersion = 1</code> matches the ADR.</li>
+<li><code>.gitignore</code> covers <code>Config/Secrets.xcconfig</code>, the example file has only <code>YOUR_..._HERE</code> placeholders, and the logging code never prints a token value.</li>
+<li><code>Secrets.example.xcconfig</code> and the README name the vault repo. The repo is public and the vault repo is private, so this reveals the repo's name. A judgement call. <span class="tag fixed">accepted</span></li>
+<li>Trailing space after the <code>.map { ... }</code> line in <code>Feed.swift</code>. <span class="tag fixed">fixed</span></li>
+</ul>
+<p><b>Smells (judgement calls, all left), with line numbers</b></p>
+<ul>
+<li><span class="tag fixed">fixed</span><b>Duplicated Code:</b> <code>Block</code> used to repeat the ten <code>Wire</code> fields and copy them one by one. It now holds the <code>Wire</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L95">Feed.swift:95</a>) and forwards lookups (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L99">Feed.swift:99&ndash;101</a>).</li>
+<li><span class="tag left">left</span><b>Duplicated Code (logging):</b> <code>OSLogSink.write</code> is a 4-way switch on level (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L68">Logging.swift:68&ndash;73</a>), and <code>LabHubLog</code> has four wrappers that do the same thing (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L111">Logging.swift:111&ndash;114</a>).</li>
+<li><span class="tag left">left</span><b>Repeated Switches:</b> <code>AppConfig.Key</code> is branched on three times: <code>hint</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L16">AppConfig.swift:16&ndash;24</a>), <code>isWellFormed</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L89">AppConfig.swift:89&ndash;101</a>) and <code>describeGoodValue</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L104">AppConfig.swift:104&ndash;108</a>). A per-key rule would be tidier.</li>
+<li><span class="tag fixed">fixed</span><b>Mysterious Name:</b> renamed <code>Feed.describe</code> to <code>readableReason(for:)</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L41">Feed.swift:41</a>), <code>Moment.stamp</code> to <code>formattedForLog</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L51">Moment.swift:51</a>), <code>Issue.Problem</code> to <code>Issue.Reason</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/AppConfig.swift#L28">AppConfig.swift:28</a>) and the local <code>end</code> in <code>main.swift</code> to <code>localTimeFormatter</code> (<a class="ref" href="../LabHubCore/Sources/labhub-moment/main.swift#L54">main.swift:54</a>).</li>
+<li><span class="tag left">left</span><b>Speculative Generality:</b> <code>LogCategory.network</code> and <code>.push</code> are "not built yet" (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L35">Logging.swift:35&ndash;36</a>); <code>LogSink</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L55">Logging.swift:55</a>) and <code>minimumLevel</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Logging.swift#L90">Logging.swift:90</a>) are only partly needed; <code>Plan.CodingKeys</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L65">Feed.swift:65&ndash;67</a>) has <code>case date, blocks</code> with no remapping, so the declaration is redundant.</li>
+<li><span class="tag left">left</span><b>Primitive Obsession:</b> <code>Plan.date</code> is a <code>String</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L62">Feed.swift:62</a>), and <code>Wire.priority</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L109">Feed.swift:109</a>) and <code>Wire.actualEnd</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L111">Feed.swift:111</a>) are free-form strings.</li>
+</ul>
+<p><b>Other findings, with line numbers</b></p>
+<ul>
+<li><span class="tag fixed">resolved &rarr; #7</span>Private blocks are not hidden: <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L45">Moment.swift:45</a> returns the task for every block (warning at <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L9">Moment.swift:9&ndash;10</a>).</li>
+<li><span class="tag fixed">resolved &rarr; #4&ndash;#6</span><code>resolve</code> returns <code>Moment?</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L23">Moment.swift:23</a>, <a class="ref" href="../LabHubCore/Sources/LabHubCore/Moment.swift#L28">Moment.swift:28</a>) until those tickets land.</li>
+<li><span class="tag left">left</span><code>.iso8601</code> (<a class="ref" href="../LabHubCore/Sources/LabHubCore/Feed.swift#L25">Feed.swift:25</a>) rejects fractional seconds, so a generator that emits them would fail to decode.</li>
+<li><span class="tag fixed">accepted</span>The vault repo's name appears in <a class="ref" href="../README.md#L3">README.md:3</a> and <a class="ref" href="../Config/Secrets.example.xcconfig#L26">Secrets.example.xcconfig:26</a>. The code repo is public and the vault repo is private, so this only reveals the name. It is allowed in the README.</li>
+</ul>
+
+</div>
+
+<div class="rep">
+<h3>Spec</h3>
+<p><b>(a) Missing or partial</b></p>
+<ul>
+<li><b>#2:</b> "reviewed by an isolated sub-agent and committed". The commit exists, but nothing in the repo shows the review happened, so it can't be verified. <span class="tag fixed">now done</span> This review is that evidence.</li>
+<li><b>#3:</b> "The test file for the Moment exists before its source file". <code>MomentTests.swift</code> and <code>Moment.swift</code> arrive in the same commit, so the history can't show the order. <span class="tag fixed">accepted</span> Commit order is fine; the order was followed in the working session.</li>
+<li><b>#1 (not a #3 criterion):</b> "the text is 'Busy' with its end time and never the task". The resolver returns <code>block.task</code> verbatim. This belongs to #7, but until it lands <code>Moment.resolve</code> leaks private text through the one entry point. <span class="tag fixed">resolved &rarr; #7</span></li>
+</ul>
+<p><b>(b) Not asked for by an issue</b> <span class="tag left">kept</span> (you asked for these in conversation)</p>
+<ul>
+<li><code>AppConfig.swift</code> and <code>Config/Secrets.example.xcconfig</code>, with 165 lines of tests.</li>
+<li><code>Logging.swift</code> (<code>LabHubLog</code>), threaded through <code>Feed.decode</code> and <code>Moment.resolve</code> via a new <code>log:</code> parameter, with its own tests.</li>
+<li>The <code>labhub-moment</code> executable target and its <code>EndToEndTests</code> suite.</li>
+<li><code>Feed.swift</code>: <code>supportedVersion</code>, a version-mismatch warning, an empty-data error log and <code>describe(_:)</code>.</li>
+<li>README additions, including the reserved <code>network</code> and <code>push</code> log categories.</li>
+<li>Public surface: <code>AppConfig</code> and <code>LabHubLog</code> are public, while #1 says making types public beyond the entry point is out of scope.</li>
+<li><code>Scripts/sanitize_feed.py</code> and the <code>.gitignore</code> change in the #2 commit: plausibly supporting the fixtures (ADR 0004), acceptable.</li>
+<li>No creep into #4 to #7: no waiting, next-block, nothing-left, stale or private logic.</li>
+</ul>
+<p><b>(c) Implemented but possibly wrong</b></p>
+<ul>
+<li>Nothing wrong in the core logic. The check is <code>start &lt;= instant &amp;&amp; instant &lt; end</code> over all plans' blocks. Midnight, yesterday's plan, zero-length and backwards blocks, status, overlap (first match in feed order) and time zones all hold.</li>
+<li><code>resolve</code> returns <code>Moment?</code>, while #1 says it "returns the Moment". A deliberate stopgap until #4 to #6, but the signature will change. <span class="tag fixed">resolved &rarr; #4&ndash;#6</span></li>
+<li>Decoder: <code>try?</code> on status swallows every status error, which is right for unknown, null and missing values. <code>decodeIfPresent ?? false</code> handles <code>private</code>. An unknown kind throws, and empty <code>days</code> or <code>blocks</code> decode.</li>
+<li><code>.iso8601</code> rejects fractional seconds. The fixtures decode, but a generator that emits them would fail. Not in the spec. <span class="tag left">left</span></li>
+</ul>
+</div>
+
+<p><b>One-line summary:</b> Standards has 2 hard violations (the worst is the unsanitized <code>window</code> text in committed fixtures, against ADR 0004) and 7 smell judgement calls. Spec has 3 missing or unverifiable items and 7 scope-creep items, and the core logic looks correct (the worst is the logging, config and CLI work no issue asked for).</p>
+
+<!-- ============================================================ -->
+<h2 id="notcovered">6. Not covered here</h2>
+<ul>
+<li><code>Scripts/sanitize_feed.py</code> in detail (it's Python, so you can read it directly).</li>
+<li>The <code>labhub-moment</code> command-line wrapper (<code>main.swift</code>): argument parsing and exit codes 0, 1 and 2.</li>
+<li>The fixture JSON files and the README additions.</li>
+<li>Tickets #4 to #7: waiting, nothing left, stale feed, private blocks.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="quiz">7. Quiz</h2>
+<p class="sub">Click an answer. <span id="score"></span></p>
+
+<div class="q" data-answer="1">
+  <p class="qt">1. A block runs 10:00 to 10:30, and the next starts at 10:30. At exactly 10:30, which is current?</p>
+  <button>The first block: ranges include their end.</button>
+  <button>The second block: start is included, end is not.</button>
+  <button>Both of them.</button>
+  <button>Neither, because the instant falls on a boundary.</button>
+  <div class="why">The test is <code>start &lt;= instant &amp;&amp; instant &lt; end</code>. At 10:30 the first block fails <code>instant &lt; end</code> and the second passes <code>start &lt;= instant</code>, so there's always exactly one answer.</div>
+</div>
+
+<div class="q" data-answer="2">
+  <p class="qt">2. (Swift) In the decoder, <code>status = try? c.decode(Status.self, forKey: .status)</code>. The feed has <code>"status": "rescheduled"</code>, which isn't a known case. What is <code>status</code> afterwards?</p>
+  <button>The whole feed fails to decode.</button>
+  <button>It defaults to <code>.planned</code>.</button>
+  <button><code>nil</code>, and the rest of the block decodes normally.</button>
+  <button>The app crashes at runtime.</button>
+  <div class="why"><code>try?</code> converts a thrown error into <code>nil</code>, and the field's type is the optional <code>Status?</code>. A missing or null status behaves the same way, which is the point: a new status shouldn't break the app.</div>
+</div>
+
+<div class="q" data-answer="0">
+  <p class="qt">3. Why can a block from <i>yesterday's</i> plan be the current one at 00:30 today, with no special code?</p>
+  <button>The resolver flattens every plan's blocks into one list and compares absolute instants.</button>
+  <button>The resolver looks up yesterday's plan whenever it is after midnight.</button>
+  <button>Blocks store their end time as "minutes since the plan's date".</button>
+  <button>The feed generator moves late blocks into today's plan.</button>
+  <div class="why">Times carry their offset, so they're absolute instants, and the resolver never asks which plan a block belongs to. A block from 23:20 to 00:50 simply contains 00:30.</div>
+</div>
+
+<div class="q" data-answer="3">
+  <p class="qt">4. (Swift) <code>log.debug(.feed, "decoded \(expensiveSummary())")</code> is called with the log's minimum level set to <code>.error</code>. What happens to <code>expensiveSummary()</code>?</p>
+  <button>It runs, then the result is thrown away.</button>
+  <button>It runs only on a device, not in tests.</button>
+  <button>It won't compile, because a string can't call a function.</button>
+  <button>It never runs, because the message parameter is an <code>@autoclosure</code> that is only evaluated if the level passes.</button>
+  <div class="why">An <code>@autoclosure</code> wraps the argument expression in a function, and <code>log</code> calls it only after the level check passes. A test (<code>droppedMessageIsLazy</code>) pins this down.</div>
+</div>
+
+<div class="q" data-answer="1">
+  <p class="qt">5. The sweep test compares the resolver to an "oracle" that re-reads the raw JSON. Why not just reuse the resolver's own filter to compute the expected answer?</p>
+  <button>The oracle is faster.</button>
+  <button>Reusing it would pass by construction, so it could never disagree with the code it is meant to check.</button>
+  <button>Swift Testing forbids calling the code under test.</button>
+  <button>The resolver's filter isn't accessible from tests.</button>
+  <div class="why">A test whose expected value is computed the same way as the code's answer is tautological. The oracle uses a separate path (<code>JSONSerialization</code> plus its own interval check), so a bug in the resolver actually shows up.</div>
+</div>
+
+</main>
+
+<script>
+(function () {
+  var total = 0, right = 0;
+  document.querySelectorAll('.q').forEach(function (q) {
+    total++;
+    var answer = parseInt(q.getAttribute('data-answer'), 10);
+    var buttons = q.querySelectorAll('button');
+    buttons.forEach(function (b, i) {
+      b.addEventListener('click', function () {
+        if (q.getAttribute('data-done')) return;
+        q.setAttribute('data-done', '1');
+        buttons.forEach(function (x, j) {
+          x.disabled = true;
+          if (j === answer) x.classList.add('right');
+        });
+        if (i === answer) { right++; } else { b.classList.add('wrong'); }
+        q.querySelector('.why').style.display = 'block';
+        var done = document.querySelectorAll('.q[data-done]').length;
+        document.getElementById('score').textContent = right + ' / ' + done + ' right so far';
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

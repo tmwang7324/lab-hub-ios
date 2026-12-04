@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lab Hub: tickets #14-#16 and APNs</title><style>
+:root{--bg:#fbfaf7;--ink:#1d2330;--mute:#5b6577;--line:#dcd8cf;--blue:#2f5fd0;--green:#1f7a4d;--red:#b3372d;--amber:#a26a00;--code:#f1efe8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:780px;margin:0 auto;padding:24px 18px 80px}h1{font-size:1.8rem;line-height:1.2}
+h2{font-size:1.4rem;margin-top:2.4em;border-top:2px solid var(--line);padding-top:.8em}h3{font-size:1.1rem;margin-top:1.8em}
+nav{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 18px}a{color:var(--blue)}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;white-space:pre;font-size:.8rem;line-height:1.5}
+code{font-family:ui-monospace,"SF Mono",Menlo,monospace}p code,li code,td code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.86em;overflow-wrap:anywhere}
+.callout{border-left:4px solid var(--blue);background:#fff;border-radius:0 8px 8px 0;padding:10px 14px;margin:14px 0}
+.callout.swift{border-color:#e0662b}.callout.warn{border-color:var(--red)}
+.callout b.t{display:block;font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;margin:12px 0}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}th{background:#f3f1ea}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0}
+.flow .box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:.88rem}
+.flow .box small{display:block;color:var(--mute)}.flow .arrow{color:var(--mute);font-size:1.2rem}
+.flow .done{border:2px solid var(--green)}.flow .todo{border:2px dashed var(--amber)}.flow .ext{background:#e9eefb}
+.srcname{font:.75rem ui-monospace,Menlo,monospace;margin:12px 0 -6px}
+.src .ln{display:inline-block;width:2.6em;color:#9aa3b2;user-select:none;margin-right:.8em;text-align:right}
+.demo{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.demo label{display:block;margin:8px 0;font-size:.9rem}.demo select{font:inherit;max-width:100%}.demo input[type=range]{width:100%}
+.demo .out{font-weight:600}.demo pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.bar{display:flex;height:36px;border-radius:6px;overflow:hidden;font-size:.72rem;position:relative;margin:10px 0 2px}
+.bar div{display:flex;align-items:center;justify-content:center;color:#fff;white-space:nowrap;overflow:hidden}
+.bar .w{background:var(--blue)}.bar .b{background:#7a8a3a}.bar .g{background:#b9b4a8}
+.bar i{position:absolute;top:0;bottom:0;width:2px;background:var(--red)}
+.ent{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:2px 8px;margin:3px;font-size:.78rem}
+.ent.on{border-color:var(--red);background:#fbeae8}
+.q{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:16px 0}.q .qt{font-weight:600;margin:0 0 8px}
+.q button{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:6px 0;font:inherit;cursor:pointer}
+.q button.right{border-color:var(--green);background:#e8f5ee}.q button.wrong{border-color:var(--red);background:#fbeae8}
+.q .why{display:none;margin-top:8px;font-size:.92rem}
+</style></head><body><main><h1>Tickets #14, #15, #16, and where APNs fits</h1>
+<nav><ol>
+<li><a href="#short">Short answers</a></li><li><a href="#bg">Background</a></li><li><a href="#int">Intuition</a></li>
+<li><a href="#demo">Live demo</a></li><li><a href="#walk">Code walkthrough</a></li><li><a href="#push">How a push works</a></li>
+<li><a href="#make">What you create</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+
+<h2 id="short">Short answers</h2>
+<ul>
+<li><b>#14, #15 and #16 contain no APNs code.</b> They are all <i>pull</i>: the phone asks GitHub for the feed.</li>
+<li><b>You create no push tokens.</b> iOS issues them to the app while it runs. What you create is one APNs <i>key</i> (a <code>.p8</code> file).</li>
+<li><b>Nothing runs on your phone yet.</b> There is no app target. These three tickets are library code, run by tests.</li>
+</ul>
+<h3>Were these deferred?</h3>
+<p>As far as the record shows, no. An early plan for a small "app shell" proposed leaving the widget and real fetching to later tickets (27 Nov). You then added the widget to it (28 Nov), and on 29 Nov folded everything into one lock screen slice, spec #8, keeping the inline, rectangular and circular widgets as a fallback for the Live Activity.</p>
+<div class="scroll"><table><tr><th>Item</th><th>State</th></tr>
+<tr><td>Network, cache, Keychain (#15)</td><td>Built, closed</td></tr>
+<tr><td>Widget <i>schedule</i> (#16): the list of times and what to show</td><td>Built, closed</td></tr>
+<tr><td>Inline, rectangular and circular widget <i>views</i> (#21)</td><td>Not built, open</td></tr>
+<tr><td>End reminders, missed blocks, writing back to the vault, plan list and Settings screens, Home Screen widgets</td><td>Out of scope in spec #8</td></tr></table></div>
+<h2 id="bg">Background</h2>
+<p>You write a plan in the vault. An Action there builds <code>feed.json</code> and puts it on the <code>feed</code> branch. The phone's job is to show where you are in that plan.</p>
+<div class="flow"><div class="box ext">Vault plans<small>your notes</small></div><span class="arrow">&rarr;</span><div class="box done">feed.yml<small>builds feed.json</small></div><span class="arrow">&rarr;</span><div class="box done">LabHubCore<small>#14&ndash;#16: fetch, keep, schedule</small></div><span class="arrow">&rarr;</span><div class="box todo">App + widgets<small>#18, #21, #22</small></div></div>
+<p>Solid green is built. Dashed amber is not. <code>LabHubCore</code> is a Swift package: like a plain Java library with no UI. Tickets #9 to #12 came first (the interfaces, block ids, private blocks and the scheduled Action).</p>
+<h2 id="int">Intuition</h2>
+<p>One function answers one question: <b>"given why I was woken and what time it is, what should the lock screen say?"</b> That is <code>Refresher</code> (#14). It needs help with the outside world (#15), and the widget needs the answer for future times too (#16).</p>
+<div class="flow"><div class="box ">Trigger + time<small>e.g. app_launch, 09:15</small></div><span class="arrow">&rarr;</span><div class="box done">Refresher<small>#14</small></div><span class="arrow">&rarr;</span><div class="box done">Moment<small>what to show</small></div></div>
+<div class="flow"><div class="box done">URLSessionFeedTransport<small>#15: asks GitHub</small></div><span class="arrow">&rarr;</span><div class="box done">AppGroupFeedCache<small>#15: one file on disk</small></div><span class="arrow">&rarr;</span><div class="box done">KeychainTokenStore<small>#15: holds the GitHub token</small></div><span class="arrow">&rarr;</span><div class="box done">WidgetTimeline<small>#16: future Moments</small></div></div>
+<p>Toy day: Write report 09:00&ndash;10:30, Coffee 10:30&ndash;10:45, a private block 11:00&ndash;12:00.</p>
+<div class="scroll"><table><tr><th>Time</th><th>What happens</th><th>Screen says</th></tr>
+<tr><td>09:15</td><td>First launch. No cache. GitHub answers 200 with the feed; it decodes, so it is saved with its ETag (a version stamp).</td><td>In Write report</td></tr>
+<tr><td>09:30</td><td>Asks again, sending the ETag. GitHub answers 304 "unchanged".</td><td>Same, from the cache</td></tr>
+<tr><td>10:35</td><td>No signal. The request fails.</td><td>Coffee, from the cache, with a problem noted</td></tr>
+<tr><td>11:10</td><td>Token expired: 401.</td><td>Busy, plus "GitHub rejected the token"</td></tr></table></div>
+<div class="callout "><b class="t">Key idea</b>A failed fetch never destroys a good cache. The cache is replaced only by bytes that decode as a feed.</div>
+<h2 id="demo">Live demo</h2>
+<p>An illustration in JavaScript, not the real Swift. It leaves out stale cached feeds and shortens log lines. Red marks the current widget entry.</p>
+<div class="demo">
+<div class="bar"><div class="g" style="width:20%"></div><div class="w" style="width:30%">report</div><div class="b" style="width:5%"></div><div class="g" style="width:5%"></div><div class="w" style="width:20%">private</div><div class="g" style="width:20%"></div><i id="d-needle"></i></div>
+<label>Time: <b id="d-clock"></b><input type="range" id="d-time" min="480" max="779" step="5" value="555"></label>
+<label>Trigger <select id="d-trig"><option>app_launch</option><option>foreground</option><option>pull_to_refresh</option><option>widget_timeline</option><option>feed_changed_push</option><option>clock_tick</option></select></label>
+<label>GitHub answers <select id="d-reply"><option value="200">200, good feed</option><option value="304">304, unchanged</option><option value="bad">200, unreadable body</option><option value="401">401, bad token</option><option value="404">404, not found</option><option value="offline">no network</option></select></label>
+<label><input type="checkbox" id="d-cache"> A feed is already cached</label>
+<p>Moment: <span class="out" id="d-moment"></span><br>Problem: <span id="d-problem"></span><br>Cache: <span id="d-store"></span></p>
+<pre id="d-log"></pre>
+<p>Widget schedule from this instant (#16):</p><div id="d-entries"></div></div>
+<h2 id="walk">Code walkthrough</h2><h3>1. The interfaces the three tickets plug into (from #9)</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/Contracts.swift">Contracts.swift:34-37</a></p><pre class="src"><code><span class="ln">34</span>public protocol FeedTransport: Sendable {
+<span class="ln">35</span>    /// Sends the request, with `If-None-Match: &lt;etag&gt;` when an ETag is given.
+<span class="ln">36</span>    func fetch(etag: String?) async throws -&gt; FeedResponse
+<span class="ln">37</span>}</code></pre>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/Contracts.swift">Contracts.swift:57-71</a></p><pre class="src"><code><span class="ln">57</span>public protocol FeedStore: Sendable {
+<span class="ln">58</span>    /// The last good feed, or `nil` when nothing has been saved.
+<span class="ln">59</span>    func load() async throws -&gt; CachedFeed?
+<span class="ln">60</span>    /// Replaces the last good feed.
+<span class="ln">61</span>    func save(_ feed: CachedFeed) async throws
+<span class="ln">62</span>}
+<span class="ln">63</span>
+<span class="ln">64</span>// MARK: - Token store
+<span class="ln">65</span>
+<span class="ln">66</span>/// Where the GitHub token lives (the Keychain, shared by the app and the widget).
+<span class="ln">67</span>public protocol TokenStore: Sendable {
+<span class="ln">68</span>    /// The token, or `nil` when none is stored.
+<span class="ln">69</span>    func read() async throws -&gt; String?
+<span class="ln">70</span>    func write(_ token: String) async throws
+<span class="ln">71</span>}</code></pre>
+<div class="callout swift"><b class="t">Swift note</b>A <code>protocol</code> is a Java <code>interface</code>. <code>async throws</code> is a method returning a Promise that may reject: you call it with <code>try await</code>. <code>String?</code> is <code>string | undefined</code>. <code>Sendable</code> tells the compiler the value is safe to pass between threads; Java has no checked equivalent.</div>
+<p>Tests plug in fake versions of these, and #15 supplies the real ones. That is why the Refresher can be tested with no network and no phone.</p>
+<h3>2. #14: should this trigger fetch?</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/Refresher.swift">Refresher.swift:100-104</a></p><pre class="src"><code><span class="ln">100</span>extension RefreshTrigger {
+<span class="ln">101</span>    /// Launch, foreground, pull to refresh, widget timeline and feed-changed push fetch. The clock tick
+<span class="ln">102</span>    /// only re-resolves the Moment from the cache, so a ticking clock never costs a request.
+<span class="ln">103</span>    public var fetchesFeed: Bool { self != .clockTick }
+<span class="ln">104</span>}</code></pre>
+<p>Only the once-a-minute clock tick stays offline.</p>
+<div class="callout swift"><b class="t">Swift note</b>An <code>extension</code> adds members to a type declared elsewhere. Java has no equivalent. A one-expression property needs no <code>return</code>.</div>
+<h3>3. #14: reading GitHub's answer</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/Refresher.swift">Refresher.swift:132-164</a></p><pre class="src"><code><span class="ln">132</span>                switch response.status {
+<span class="ln">133</span>                case 200:
+<span class="ln">134</span>                    if let body = response.body, let feed = try? Feed.decode(body, log: log) {
+<span class="ln">135</span>                        freshFeed = feed
+<span class="ln">136</span>                        let candidate = CachedFeed(body: body, fetchedAt: instant, etag: response.etag)
+<span class="ln">137</span>                        do {
+<span class="ln">138</span>                            try await store.save(candidate)
+<span class="ln">139</span>                            cached = candidate
+<span class="ln">140</span>                            log.info(.cache, &quot;saved the feed (\(body.count) bytes)&quot;)
+<span class="ln">141</span>                        } catch {
+<span class="ln">142</span>                            log.error(.cache, &quot;could not save the feed (\(type(of: error))); the cached feed is unchanged&quot;)
+<span class="ln">143</span>                        }
+<span class="ln">144</span>                    } else {
+<span class="ln">145</span>                        problem = .unreadableFeed
+<span class="ln">146</span>                        log.error(.network, &quot;refresh (\(trigger.rawValue)): the response is not a readable feed; the cached feed is unchanged&quot;)
+<span class="ln">147</span>                    }
+<span class="ln">148</span>                case 304 where cached != nil:
+<span class="ln">149</span>                    log.info(.network, &quot;refresh (\(trigger.rawValue)): not modified; keeping the cached feed&quot;)
+<span class="ln">150</span>                case 401, 403:
+<span class="ln">151</span>                    problem = .tokenRejected
+<span class="ln">152</span>                    log.error(.network, &quot;refresh (\(trigger.rawValue)): the token was rejected (\(response.status))&quot;)
+<span class="ln">153</span>                case 404:
+<span class="ln">154</span>                    problem = .notFound
+<span class="ln">155</span>                    log.error(.network, &quot;refresh (\(trigger.rawValue)): the feed was not found (404)&quot;)
+<span class="ln">156</span>                default:
+<span class="ln">157</span>                    problem = .unexpectedResponse(status: response.status)
+<span class="ln">158</span>                    log.error(.network, &quot;refresh (\(trigger.rawValue)): unexpected status \(response.status)&quot;)
+<span class="ln">159</span>                }
+<span class="ln">160</span>            } catch {
+<span class="ln">161</span>                // Only the error&#x27;s type: its description could carry anything.
+<span class="ln">162</span>                problem = .networkFailure
+<span class="ln">163</span>                log.error(.network, &quot;refresh (\(trigger.rawValue)): the request failed (\(type(of: error)))&quot;)
+<span class="ln">164</span>            }</code></pre>
+<ul><li><b>200:</b> decode first, save second.</li><li><b>304:</b> nothing to do.</li><li><b>Everything else:</b> set a <code>problem</code>, then carry on to the cache.</li></ul>
+<div class="callout swift"><b class="t">Swift note</b><code>try? x</code> turns a thrown error into <code>nil</code>. <code>if let a = ..., let b = ...</code> runs only when each step gives a value. <code>case 304 where cached != nil</code> matches only if both are true, and <code>switch</code> cases do not fall through.</div>
+<h3>4. #14: fresh, else cached, else can't refresh</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/Refresher.swift">Refresher.swift:192-204</a></p><pre class="src"><code><span class="ln">192</span>    private func moment(fresh: Feed?, cached: CachedFeed?, problem: inout RefreshProblem?, at instant: Date) -&gt; Moment {
+<span class="ln">193</span>        if let fresh { return resolved(fresh, problem: &amp;problem, at: instant) }
+<span class="ln">194</span>        guard let cached else {
+<span class="ln">195</span>            log.warning(.moment, &quot;no usable feed; can&#x27;t refresh&quot;)
+<span class="ln">196</span>            return .cantRefresh
+<span class="ln">197</span>        }
+<span class="ln">198</span>        guard let feed = try? Feed.decode(cached.body, log: log) else {
+<span class="ln">199</span>            problem = problem ?? .unreadableFeed
+<span class="ln">200</span>            log.warning(.cache, &quot;the cached feed can&#x27;t be read; can&#x27;t refresh&quot;)
+<span class="ln">201</span>            return .cantRefresh
+<span class="ln">202</span>        }
+<span class="ln">203</span>        return resolved(feed, problem: &amp;problem, at: instant)
+<span class="ln">204</span>    }</code></pre>
+<div class="callout swift"><b class="t">Swift note</b><code>guard let x else { return }</code> is an early return that leaves <code>x</code> usable afterwards. <code>inout</code> lets the function change the caller's variable (the caller writes <code>&amp;problem</code>). <code>??</code> is the same as in TypeScript.</div>
+<h3>5. #14: token sync</h3>
+<p>The GitHub token is built into the app from <code>Config/Secrets.xcconfig</code>, then copied into the Keychain, the phone's encrypted store, which the widget can read too.</p>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/TokenSync.swift">TokenSync.swift:45-55</a></p><pre class="src"><code><span class="ln">45</span>        if stored == bundled {
+<span class="ln">46</span>            log.info(.config, &quot;token sync: stored token already matches the bundled token (\(describe(bundled)))&quot;)
+<span class="ln">47</span>            return .unchanged
+<span class="ln">48</span>        }
+<span class="ln">49</span>
+<span class="ln">50</span>        do {
+<span class="ln">51</span>            try await store.write(bundled)
+<span class="ln">52</span>        } catch {
+<span class="ln">53</span>            log.error(.config, &quot;token sync failed: could not write the bundled token (\(describe(bundled)); \(type(of: error)))&quot;)
+<span class="ln">54</span>            return .failed
+<span class="ln">55</span>        }</code></pre>
+<p>An empty, placeholder or malformed built-in token is rejected before this point, so it cannot overwrite a good one.</p>
+<h3>6. #15: the real network</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/Refresher.swift">Refresher.swift:35-42</a></p><pre class="src"><code><span class="ln">35</span>    public static func urlRequest(token: String, etag: String?) -&gt; URLRequest {
+<span class="ln">36</span>        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+<span class="ln">37</span>        request.httpMethod = &quot;GET&quot;
+<span class="ln">38</span>        request.setValue(mediaType, forHTTPHeaderField: &quot;Accept&quot;)
+<span class="ln">39</span>        request.setValue(&quot;Bearer \(token)&quot;, forHTTPHeaderField: &quot;Authorization&quot;)
+<span class="ln">40</span>        if let etag { request.setValue(etag, forHTTPHeaderField: &quot;If-None-Match&quot;) }
+<span class="ln">41</span>        return request
+<span class="ln">42</span>    }</code></pre>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/URLSessionFeedTransport.swift">URLSessionFeedTransport.swift:99-109</a></p><pre class="src"><code><span class="ln">99</span>        // The body is the feed only on a 2xx. The ETag is worth keeping on a 2xx and on a 304 (the server
+<span class="ln">100</span>        // confirming the one we sent). The token expiry rides on every response GitHub sends, errors
+<span class="ln">101</span>        // included, so a 401 or a 304 still reports it.
+<span class="ln">102</span>        let ok = (200..&lt;300).contains(http.statusCode)
+<span class="ln">103</span>        let expiry = http.value(forHTTPHeaderField: Self.tokenExpiryHeader).flatMap(Self.parseTokenExpiry)
+<span class="ln">104</span>        let result = FeedResponse(
+<span class="ln">105</span>            status: http.statusCode,
+<span class="ln">106</span>            body: ok ? data : nil,
+<span class="ln">107</span>            etag: ok || http.statusCode == 304 ? http.value(forHTTPHeaderField: &quot;ETag&quot;) : nil,
+<span class="ln">108</span>            tokenExpiry: expiry
+<span class="ln">109</span>        )</code></pre>
+<p><code>URLSession</code> is Swift's <code>fetch</code>. The token is read from the Keychain on every request. With no stored token it returns a made-up 401 without sending anything.</p>
+<h3>7. #15: the cache</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/AppGroupFeedCache.swift">AppGroupFeedCache.swift:46-52</a></p><pre class="src"><code><span class="ln">46</span>    public func save(_ feed: CachedFeed) async throws {
+<span class="ln">47</span>        do {
+<span class="ln">48</span>            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+<span class="ln">49</span>            let data = try JSONEncoder().encode(Stored(body: feed.body, fetchedAt: feed.fetchedAt, etag: feed.etag))
+<span class="ln">50</span>            // `.atomic` writes a temporary file and renames it over the old one, so a reader (the
+<span class="ln">51</span>            // widget) sees the old feed or the new one, never half of one.
+<span class="ln">52</span>            try data.write(to: fileURL, options: .atomic)</code></pre>
+<p>An <b>App Group</b> is a folder that both the app and the widget can open. They are separate processes and otherwise cannot see each other's files. <code>.atomic</code> means a reader never sees a half-written file. A corrupt file counts as no cache.</p>
+<h3>8. #15: the Keychain</h3>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/KeychainTokenStore.swift">KeychainTokenStore.swift:75-91</a></p><pre class="src"><code><span class="ln">75</span>    public func write(_ token: String) async throws {
+<span class="ln">76</span>        let data = Data(token.utf8)
+<span class="ln">77</span>        let update = SecItemUpdate(identity as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+<span class="ln">78</span>        switch update {
+<span class="ln">79</span>        case errSecSuccess:
+<span class="ln">80</span>            log.info(.config, &quot;token replaced in the Keychain&quot;)
+<span class="ln">81</span>        case errSecItemNotFound:
+<span class="ln">82</span>            var item = identity
+<span class="ln">83</span>            item[kSecValueData as String] = data
+<span class="ln">84</span>            // The widget may run while the phone is locked, after the first unlock since boot.
+<span class="ln">85</span>            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+<span class="ln">86</span>            let add = SecItemAdd(item as CFDictionary, nil)
+<span class="ln">87</span>            guard add == errSecSuccess else {
+<span class="ln">88</span>                log.error(.config, &quot;Keychain add failed with status \(add)&quot;)
+<span class="ln">89</span>                throw KeychainError(status: add)
+<span class="ln">90</span>            }
+<span class="ln">91</span>            log.info(.config, &quot;token saved to the Keychain&quot;)</code></pre>
+<p>The Keychain API is old C-style: you pass a dictionary of attributes and get a status number back. It tries to update, and adds if nothing is there. <code>AfterFirstUnlock</code> lets the widget read the token while the phone is locked.</p>
+<div class="callout warn"><b class="t">Not verified yet</b>Sharing the item between app and widget needs signing entitlements that tests lack. On-phone check #23 is the first real test.</div>
+<h3>9. #16: the widget schedule</h3>
+<p>An iOS widget is not a running process. You hand the system a list of (time, content) pairs and it swaps them on schedule, like pre-rendered pages.</p>
+<p class="srcname"><a href="../LabHubCore/Sources/LabHubCore/WidgetTimeline.swift">WidgetTimeline.swift:54-68</a></p><pre class="src"><code><span class="ln">54</span>        var instants: Set&lt;Date&gt; = [now]
+<span class="ln">55</span>        for block in feed.plans.flatMap(\.blocks) where block.start &lt; block.end {
+<span class="ln">56</span>            // A block whose end is not after its start can never be current, so it changes nothing.
+<span class="ln">57</span>            if block.start &gt; now { instants.insert(block.start) }
+<span class="ln">58</span>            if block.end &gt; now { instants.insert(block.end) }
+<span class="ln">59</span>        }
+<span class="ln">60</span>        let staleInstant = feed.generatedAt.addingTimeInterval(Feed.staleAfter + 1)
+<span class="ln">61</span>        if staleInstant &gt; now { instants.insert(staleInstant) }
+<span class="ln">62</span>
+<span class="ln">63</span>        // Only the entry at `now` logs what Moment.resolve decided; the rest would repeat the same lines.
+<span class="ln">64</span>        let quiet = LabHubLog(sinks: [])
+<span class="ln">65</span>        let all = instants.sorted().map { instant in
+<span class="ln">66</span>            WidgetScheduleEntry(date: instant,
+<span class="ln">67</span>                                moment: Moment.resolve(feed: feed, at: instant, log: instant == now ? log : quiet))
+<span class="ln">68</span>        }</code></pre>
+<div class="callout swift"><b class="t">Swift note</b>A <code>Set</code> drops duplicates, so a block ending at 10:30 and the next starting at 10:30 give one entry. <code>flatMap(\.blocks)</code> is <code>plans.flatMap(p =&gt; p.blocks)</code>.</div>
+<div class="callout warn"><b class="t">One wrong comment found</b><a href="../LabHubCore/Sources/LabHubCore/Contracts.swift">Contracts.swift:45</a> says staleness counts from the fetch time. The code counts it from the feed's <code>generated_at</code>, which is what the glossary says. Only the comment is wrong.</div>
+<p><b>Not covered here:</b> log lines, <code>RefreshProblem</code> messages, <code>parseTokenExpiry</code>, <code>AppConfig</code> and the tests (253 passed on 4 Dec).</p>
+<h2 id="push">How a push works</h2><p><b>APNs</b> (Apple Push Notification service) is Apple's relay. Your server cannot reach the phone directly. It asks APNs, and APNs delivers. Two different things are needed.</p>
+<div class="scroll"><table><tr><th></th><th>APNs key (<code>.p8</code>)</th><th>Push token</th></tr><tr><td>Answers</td><td>"Is this sender allowed?"</td><td>"Which phone and app?"</td></tr><tr><td>Made by</td><td>You, once, in Apple's portal</td><td>iOS, while the app runs</td></tr><tr><td>Lives in</td><td>Vault repo Actions secrets</td><td>Vault repo Actions variables</td></tr><tr><td>Like</td><td>A server's private API key</td><td>A mailing address that can change</td></tr></table></div>
+<div class="flow"><div class="box todo">1. App gets tokens from iOS<small>#19, #22</small></div><span class="arrow">&rarr;</span><div class="box todo">2. App writes them to repo variables<small>#19</small></div><span class="arrow">&rarr;</span><div class="box done">3. Action signs with the .p8<small>apns.py, #12</small></div><span class="arrow">&rarr;</span><div class="box done">4. POST to APNs with the token<small>apns.py, #12</small></div><span class="arrow">&rarr;</span><div class="box todo">5. Phone reacts<small>#19, #22</small></div></div>
+<p>Step 3: the sender builds a short-lived signed pass (a JWT: header with your Key ID, body with your Team ID and the time), signed with the <code>.p8</code> using <code>openssl</code> (<a href="https://github.com/tmwang7324/Obsidian-Notes/blob/main/.github/scripts/apns.py#L95-L113">apns.py:95-113</a>). Step 4 posts to <code>/3/device/&lt;push token&gt;</code> (<a href="https://github.com/tmwang7324/Obsidian-Notes/blob/main/.github/scripts/apns.py#L127-L135">apns.py:127-135</a>).</p>
+<div class="scroll"><table><tr><th>Token (iOS makes it)</th><th>Repo variable</th><th>Used to</th></tr><tr><td>Device token</td><td><code>APNS_DEVICE_TOKEN</code></td><td>Say "the feed changed" (#20, not built)</td></tr><tr><td>Push-to-start token</td><td><code>LA_PUSH_TO_START_TOKEN</code></td><td>Start a Live Activity (the big lock screen view)</td></tr><tr><td>Update token, one per running activity</td><td><code>LA_UPDATE_TOKEN</code></td><td>Move it to the next block, or end it</td></tr></table></div>
+<div class="callout warn"><b class="t">Has any real push been sent?</b>No. The sender (#12) has only run against stand-ins. The vault repo has no Actions secrets or variables yet, and the "Live Activity tick" workflow is disabled.</div>
+<h2 id="make">What you create</h2>
+<h3>Now: the APNs key</h3>
+<ol>
+<li>developer.apple.com &rarr; Certificates, Identifiers &amp; Profiles &rarr; <b>Keys</b> &rarr; <b>+</b>.</li>
+<li>Name it, tick <b>Apple Push Notification service</b>, Continue.</li>
+<li>Click <b>Configure</b>. Choose <b>Team Scoped</b>. For environment, it must cover <b>Sandbox</b> (builds run from Xcode use it). If a "Sandbox &amp; Production" choice is offered, that also works.</li>
+<li>Confirm, then <b>Download</b>. Apple allows this only once.</li>
+<li>Note the <b>Key ID</b> (under the key's name) and your <b>Team ID</b> (Account &rarr; Membership details).</li>
+</ol>
+<div class="callout warn"><b class="t">Where not to put the .p8</b>Not in the vault: its automatic backup commits and pushes whatever is there within minutes. Not in this repo: it is public. Keep it in a password manager or a folder outside both.</div>
+<p>Choose your bundle id now (like <code>com.yourname.labhub</code>), then store four secrets. Each command without <code>&lt;</code> prompts for the value.</p>
+<pre><code>gh secret set APNS_KEY_P8  -R tmwang7324/Obsidian-Notes &lt; ~/Downloads/AuthKey_YOURKEYID.p8
+gh secret set APNS_KEY_ID  -R tmwang7324/Obsidian-Notes
+gh secret set APNS_TEAM_ID -R tmwang7324/Obsidian-Notes
+gh secret set APNS_TOPIC   -R tmwang7324/Obsidian-Notes   # the bundle id</code></pre>
+<h3>Now: fill in Config/Secrets.xcconfig</h3>
+<p>On 4 Dec the GitHub token is filled in. The other four are still placeholders: <code>APPLE_TEAM_ID</code>, <code>APP_BUNDLE_ID</code>, <code>APP_GROUP_ID</code> (like <code>group.com.yourname.labhub</code>) and <code>KEYCHAIN_ACCESS_GROUP</code> (<code>TEAMID.bundleid</code>). Check the token has Contents: read and Variables: read and write on the vault repo.</p>
+<h3>Later, with the app project (#18)</h3>
+<p>Register the App ID with Push Notifications and App Groups, the App Group, and your iPhone. Xcode's automatic signing can do much of this. XcodeGen is already installed.</p>
+<h3>Never by hand, unless the app's upload fails</h3>
+<p>The three tokens and <code>APNS_ENV</code>. They do not exist until the app runs on your phone. <code>LA_PHONE_STATE</code> is the app's report of whether an activity is running. Leave the tick workflow disabled until then.</p>
+<p>Sources: Apple, <a href="https://developer.apple.com/help/account/keys/create-a-private-key">Create a private key</a>, <a href="https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns">Token-based connection to APNs</a>, <a href="https://developer.apple.com/help/account/keys/get-a-key-identifier">Get a key identifier</a>.</p>
+<h2 id="quiz">Quiz</h2>
+<div class="q" data-answer="1"><p class="qt">1. Which of these do you create yourself?</p><button>The device token</button><button>The APNs .p8 key</button><button>The push-to-start token</button><button>The update token</button><div class="why">The key proves the sender is allowed. All three tokens are issued by iOS to the app.</div></div>
+<div class="q" data-answer="1"><p class="qt">2. A good feed is cached and GitHub answers 401. What comes out?</p><button>Can't refresh, cache deleted</button><button>The Moment from the cache, plus tokenRejected</button><button>The Moment from the cache with no problem</button><button>A thrown error</button><div class="why">The problem is recorded and the cache still supplies the Moment.</div></div>
+<div class="q" data-answer="2"><p class="qt">3. In <code>if let body = response.body, let feed = try? Feed.decode(body, log: log)</code>, what if decoding throws?</p><button>The app crashes</button><button>The error reaches the outer catch as a network failure</button><button><code>try?</code> gives nil, so the else branch runs</button><button>feed is an empty Feed</button><div class="why"><code>try?</code> swallows the error into nil, the <code>if let</code> fails, and the else branch sets unreadableFeed.</div></div>
+<div class="q" data-answer="1"><p class="qt">4. <code>case 304 where cached != nil</code>: GitHub answers 304 and nothing is cached. Which case runs?</p><button>This one anyway</button><button><code>default</code>, giving unexpectedResponse</button><button>None; the switch does nothing</button><button>The 200 case</button><div class="why">The <code>where</code> condition fails, so matching continues down to <code>default</code>.</div></div>
+<div class="q" data-answer="1"><p class="qt">5. One block ends at 10:30 and the next starts at 10:30. How many widget entries for 10:30?</p><button>Two</button><button>One, because the instants are collected in a Set</button><button>None</button><button>Two, then one is dropped by the cap</button><div class="why">Both boundaries are the same Date, and a Set keeps one.</div></div></main><script>
+var BLOCKS=[{id:"2026-12-04#1",s:540,e:630,kind:"work",text:"Write report"},
+ {id:"2026-12-04#2",s:630,e:645,kind:"break",text:"Coffee"},
+ {id:"2026-12-04#3",s:660,e:720,kind:"work",text:"Busy"}];
+function hm(m){return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")}
+function moment(t){
+  var c=BLOCKS.find(function(b){return b.s<=t&&t<b.e});
+  if(c)return (c.kind==="work"?"inBlock":"inBreak")+"  "+c.text+"  "+c.id+"  until "+hm(c.e);
+  var n=BLOCKS.find(function(b){return b.s>t});
+  return n?"waiting  "+n.text+"  "+n.id+"  at "+hm(n.s):"nothingLeft";
+}
+function run(t,trigger,reply,hasCache){
+  var log=[],problem=null,fresh=false,saved=false;
+  log.push(hasCache?"[INFO] [cache] loaded the cached feed":"[INFO] [cache] no cached feed");
+  var p="[network] refresh ("+trigger+"): ";
+  if(trigger!=="clock_tick"){
+    log.push("[INFO] "+p+"fetching, "+(hasCache?"with the cached ETag":"no ETag"));
+    if(reply==="offline"){problem="networkFailure: Could not reach GitHub. Check the connection.";log.push("[ERROR] "+p+"the request failed (URLError)")}
+    else if(reply==="200"){fresh=true;saved=true;log.push("[INFO] [cache] saved the feed")}
+    else if(reply==="bad"){problem="unreadableFeed: The feed could not be read.";log.push("[ERROR] "+p+"the response is not a readable feed; the cached feed is unchanged")}
+    else if(reply==="304"&&hasCache){log.push("[INFO] "+p+"not modified; keeping the cached feed")}
+    else if(reply==="401"){problem="tokenRejected: GitHub rejected the token. Check that it is valid and has not expired.";log.push("[ERROR] "+p+"the token was rejected (401)")}
+    else if(reply==="404"){problem="notFound: GitHub could not find the feed. Check that the feed branch exists.";log.push("[ERROR] "+p+"the feed was not found (404)")}
+    else{problem="unexpectedResponse: GitHub answered with an unexpected status (304).";log.push("[ERROR] "+p+"unexpected status 304")}
+  }
+  var m;
+  if(fresh||hasCache)m=moment(t);else{m="cantRefresh";log.push("[WARNING] [moment] no usable feed; can't refresh")}
+  return {m:m,problem:problem,cache:saved?"replaced with the new feed":hasCache?"kept as it was":"still empty",log:log,usable:fresh||hasCache};
+}
+function entries(t,usable){
+  if(!usable)return [{label:hm(t)+" (now) cantRefresh",t:t}];
+  var set={};set[t]=1;
+  BLOCKS.forEach(function(b){if(b.s>t)set[b.s]=1;if(b.e>t)set[b.e]=1});
+  var out=Object.keys(set).map(Number).sort(function(a,b){return a-b}).map(function(x){return {label:hm(x)+" "+moment(x).split("  ").slice(0,2).join(" "),t:x}});
+  out.push({label:"next day 08:00:01 feed turns stale",t:1920});
+  return out;
+}
+function draw(){
+  var t=+document.getElementById("d-time").value;
+  var r=run(t,document.getElementById("d-trig").value,document.getElementById("d-reply").value,document.getElementById("d-cache").checked);
+  document.getElementById("d-clock").textContent=hm(t);
+  document.getElementById("d-needle").style.left=((t-480)/300*100)+"%";
+  document.getElementById("d-moment").textContent=r.m;
+  document.getElementById("d-problem").textContent=r.problem||"nil";
+  document.getElementById("d-store").textContent=r.cache;
+  document.getElementById("d-log").textContent=r.log.join("\n");
+  document.getElementById("d-entries").innerHTML=entries(t,r.usable).map(function(e,i){return '<span class="ent'+(i===0?" on":"")+'">'+e.label+"</span>"}).join("");
+}
+if(typeof document!=="undefined"){
+  ["d-time","d-trig","d-reply","d-cache"].forEach(function(id){document.getElementById(id).addEventListener("input",draw)});
+  draw();
+  document.querySelectorAll(".q").forEach(function(box){
+    var answer=+box.getAttribute("data-answer"),buttons=box.querySelectorAll("button");
+    buttons.forEach(function(b,i){b.addEventListener("click",function(){
+      buttons.forEach(function(x,j){x.className=j===answer?"right":(j===i?"wrong":"")});
+      box.querySelector(".why").style.display="block";
+    })});
+  });
+}
+</script></body></html>
