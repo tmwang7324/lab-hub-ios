@@ -1,0 +1,88 @@
+// The one screen: the Moment, the Config section and the cached feed's age and location.
+// Pull to refresh calls `refresh`. Nothing here ever shows the token.
+
+import LabHubCore
+import SwiftUI
+
+struct RootView: View {
+    let state: ScreenState
+    let refresh: () async -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Now") {
+                    if state.hasRefreshed {
+                        MomentCard(moment: state.moment, problem: state.problem)
+                    } else {
+                        ProgressView("Loading")
+                    }
+                }
+                Section("Config") {
+                    ForEach(state.config) { row in
+                        LabeledContent(row.key.rawValue) {
+                            Text(Self.status(row.issue))
+                                .foregroundStyle(row.issue == nil ? .green : .red)
+                        }
+                    }
+                }
+                Section("Cached feed") {
+                    LabeledContent("Age", value: Self.age(state.cacheAge))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Location").font(.subheadline)
+                        Text(state.cachePath)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .navigationTitle("Lab Hub")
+            .refreshable { await refresh() }
+        }
+    }
+
+    private static func status(_ issue: AppConfig.Issue.Reason?) -> String {
+        switch issue {
+        case nil: "OK"
+        case .missing: "Missing"
+        case .placeholder: "Placeholder"
+        case .malformed: "Malformed"
+        }
+    }
+
+    private static func age(_ seconds: TimeInterval?) -> String {
+        guard let seconds else { return "Nothing cached" }
+        if seconds < 60 { return "Just now" }
+        return Duration.seconds(seconds).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2)) + " ago"
+    }
+}
+
+// MARK: - Previews
+
+#Preview("Screen, in a block") {
+    RootView(
+        state: ScreenState(
+            moment: .inBlock(text: "Write the report", blockID: "2026-11-20#1",
+                             start: Date(timeIntervalSince1970: 1_800_000_000),
+                             end: Date(timeIntervalSince1970: 1_800_003_000)),
+            problem: nil, cacheAge: 420, cachePath: "/private/var/mobile/Containers/Shared/AppGroup/ABC/feed-cache.json",
+            config: ScreenState.configRows(from: []), hasRefreshed: true),
+        refresh: {})
+}
+
+#Preview("Screen, config problems and can't refresh") {
+    RootView(
+        state: ScreenState(
+            moment: .cantRefresh, problem: .tokenRejected, cacheAge: nil,
+            cachePath: "/private/var/mobile/Containers/Shared/AppGroup/ABC/feed-cache.json",
+            config: [
+                ConfigRow(key: .appleTeamID, issue: nil),
+                ConfigRow(key: .bundleID, issue: nil),
+                ConfigRow(key: .appGroup, issue: .missing),
+                ConfigRow(key: .keychainGroup, issue: .malformed),
+                ConfigRow(key: .githubToken, issue: .placeholder),
+            ],
+            hasRefreshed: true),
+        refresh: {})
+}
