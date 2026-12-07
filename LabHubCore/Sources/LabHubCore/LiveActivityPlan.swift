@@ -7,6 +7,19 @@
 
 import Foundation
 
+// MARK: - Kind mapping
+
+extension LiveActivityContentState.Kind {
+    /// The one place a feed block's kind becomes a content state's kind. An exhaustive switch, so a new
+    /// feed kind fails to compile here instead of quietly falling back to work.
+    init(_ kind: Block.Kind) {
+        switch kind {
+        case .work: self = .work
+        case .break: self = .break
+        }
+    }
+}
+
 // MARK: - The plan
 
 public enum LiveActivityPlan {
@@ -40,6 +53,17 @@ public enum LiveActivityPlan {
     /// replaces it, so the buttons stay until then.
     public static func showsButtons(for content: LiveActivityContentState) -> Bool {
         content.kind == .work && content.phase == .block
+    }
+
+    /// Whether a running activity keeps showing its work block instead of the new content.
+    ///
+    /// Spec #8 says the buttons stay after the work block ends "until the next block takes over". That
+    /// means the next block's content (`.inBlock` or `.inBreak`). The waiting state (a gap) is not a block
+    /// taking over, so a work block's content is held through it. Can't refresh and nothing left are not
+    /// held (they replace or end the activity as before), and a waiting state after a break, or with
+    /// nothing running, is not held either.
+    static func holdsWorkBlock(current: LiveActivityContentState, over new: LiveActivityContentState?) -> Bool {
+        showsButtons(for: current) && new?.phase == .waiting
     }
 
     /// Triggers that may start an activity: the app is on screen. A widget timeline runs in the
@@ -258,7 +282,13 @@ public actor LiveActivityPlanner {
             dismissalAcknowledged = false
         }
 
-        let content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
+        var content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
+        // The held work block is what the activity still shows. The controller's status is the memory
+        // of current content, and it is untouched, so the next real update compares against the block.
+        if case .active(let current) = status, LiveActivityPlan.holdsWorkBlock(current: current, over: content) {
+            log.info(.activity, "holding \(current.blockID) through the gap: the next block takes over")
+            content = current
+        }
         let step = LiveActivityPlan.decide(content: content, status: status,
                                            mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: suppressed)
         var action = LiveActivityOutcome.Action.unchanged

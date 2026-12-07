@@ -270,6 +270,112 @@ struct LiveActivityButtonTests {
     }
 }
 
+// MARK: - Buttons through a gap
+
+// "The next block takes over" means the next block's content (in block or in break). The waiting state
+// is not a block taking over: while the app is open, a work block's content stays through the gap, so
+// the buttons stay (spec #8, "Buttons stay after the work block ends until the next block takes over").
+@Suite("Live Activity: a work block's content stays through a gap")
+struct LiveActivityGapTests {
+    private var breakContent: LiveActivityContentState {
+        var content = block2
+        content.kind = .break
+        return content
+    }
+
+    @Test("a work block ending into a gap sends no update, and the buttons stay")
+    func gapAfterWorkBlockHolds() async throws {
+        for trigger in [RefreshTrigger.clockTick, .foreground, .pullToRefresh, .feedChangedPush] {
+            let r = try rig(status: .active(block1))
+            let outcome = await r.refresher.refresh(trigger: trigger, at: betweenBlocks)
+            #expect(r.changes.isEmpty, "\(trigger) must not replace the work block with waiting")
+            #expect(outcome.liveActivity?.action == .unchanged)
+            #expect(outcome.liveActivity?.content == block1)
+            #expect(outcome.liveActivity?.showsButtons == true)
+            #expect(outcome.liveActivity?.phoneState.activity == .running)
+        }
+    }
+
+    @Test("the next block starting after the gap replaces the held work block")
+    func nextBlockAfterGapUpdates() async throws {
+        let r = try rig(status: .active(block1))
+        _ = await r.refresher.refresh(trigger: .clockTick, at: betweenBlocks)
+        #expect(r.changes.isEmpty)
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:45"))
+        // The held content was not forgotten: the update compares against the work block.
+        #expect(r.changes == [.update(block2)])
+        #expect(outcome.liveActivity?.action == .updated)
+    }
+
+    @Test("a break after the work block takes over as today")
+    func breakAfterWorkBlockUpdates() async throws {
+        let feed = try Fixture.mutatedBlock("feed-2026-11-20", id: "2026-11-20#2") { $0["kind"] = "break" }
+        let r = try rig(feed: feed, status: .active(block1))
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:45"))
+        #expect(r.changes == [.update(breakContent)])
+        #expect(outcome.liveActivity?.showsButtons == false)
+    }
+
+    @Test("can't refresh after a work block still replaces it")
+    func cantRefreshAfterWorkBlockUpdates() async throws {
+        let r = try rig(status: .active(block1))
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: wayTooLate)
+        let content = try #require(outcome.liveActivity?.content)
+        #expect(content.phase == .cantRefresh)
+        #expect(r.changes == [.update(content)])
+    }
+
+    @Test("nothing left after a work block still ends the activity")
+    func nothingLeftAfterWorkBlockEnds() async throws {
+        let r = try rig(status: .active(block1))
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: nothingLeftAt)
+        #expect(outcome.liveActivity?.action == .ended)
+        #expect(r.changes == [.end])
+    }
+
+    @Test("waiting after a break updates as today")
+    func waitingAfterBreakUpdates() async throws {
+        var earlierBreak = block1
+        earlierBreak.kind = .break
+        let r = try rig(status: .active(earlierBreak))
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: betweenBlocks)
+        var expected = block2
+        expected.phase = .waiting
+        #expect(r.changes == [.update(expected)])
+        #expect(outcome.liveActivity?.action == .updated)
+    }
+
+    @Test("the first content after launch is waiting: it starts as today")
+    func firstContentWaitingStarts() async throws {
+        let r = try rig()
+        let outcome = await r.refresher.refresh(trigger: .appLaunch, at: betweenBlocks)
+        var expected = block2
+        expected.phase = .waiting
+        #expect(r.changes == [.start(expected)])
+        #expect(outcome.liveActivity?.action == .started)
+    }
+
+    @Test("the hold is logged under activity with the block id and no plan text")
+    func holdIsLogged() async throws {
+        let feed = try Fixture.mutatedFirstBlock("feed-2026-11-20") { $0["task"] = planMarker }
+        let r = try rig(feed: feed, status: .active(block1))
+        _ = await r.refresher.refresh(trigger: .clockTick, at: betweenBlocks)
+        #expect(!r.recorder.messages(.info, .activity).filter { $0.contains(block1.blockID) }.isEmpty)
+        #expect(r.recorder.entries.allSatisfy { !$0.message.contains(planMarker) })
+    }
+}
+
+// MARK: - Kind mapping
+
+@Suite("Live Activity: block kind mapping")
+struct LiveActivityKindMappingTests {
+    @Test("a feed block's kind maps to the content state's kind, one to one")
+    func mapsEveryKind() {
+        #expect(LiveActivityContentState.Kind(Block.Kind.work) == .work)
+        #expect(LiveActivityContentState.Kind(Block.Kind.break) == .break)
+    }
+}
+
 // MARK: - Text lookup
 
 @Suite("Live Activity: text lookup")

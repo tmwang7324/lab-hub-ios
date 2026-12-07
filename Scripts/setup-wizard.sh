@@ -207,13 +207,15 @@ xc_get() {
 }
 
 # xc_set KEY VALUE: replace KEY's line in Secrets.xcconfig, or append it. The value is never printed.
+# It reaches awk through the environment, not `-v`: arguments show in `ps` (the value can be the GitHub
+# token), and `-v` also expands backslash escapes in the value.
 xc_set() {
   local key="$1" value="$2" tmp
   tmp=$(mktemp)
-  awk -v k="$key" -v v="$value" '
-    $0 ~ "^[[:space:]]*" k "[[:space:]]*=" { if (!done) print k " = " v; done=1; next }
+  XC_VALUE="$value" awk -v k="$key" '
+    $0 ~ "^[[:space:]]*" k "[[:space:]]*=" { if (!done) print k " = " ENVIRON["XC_VALUE"]; done=1; next }
     { print }
-    END { if (!done) print k " = " v }' "$SECRETS" > "$tmp"
+    END { if (!done) print k " = " ENVIRON["XC_VALUE"] }' "$SECRETS" > "$tmp"
   mv "$tmp" "$SECRETS"
   printf '  %s✓ wrote%s %s → %s\n' "$GREEN" "$RESET" "$key" "$SECRETS"
 }

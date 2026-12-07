@@ -20,7 +20,7 @@ Status: running
 | #10 Moment names its block | `Sources/LabHubCore/Moment.swift`, `Sources/labhub-moment/main.swift`, `Tests/LabHubCoreTests/{MomentTests,IntegrationTests,DiagnosticsTests,EndToEndTests}.swift` | none | done (`875f8c0`), reviewed 2026-11-30 |
 | #11 Vault: `[private]` in the feed; sanitizer learns `private` | vault `.github/scripts/build_feed.py` and its tests; `Scripts/sanitize_feed.py`, `Tests/LabHubCoreTests/FixtureLeakTests.swift` | none | done (vault `70b031b`, here `6e09e15`), reviewed 2026-11-30 |
 | #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | done (vault `26027e5` + `005485b`, here `70ed840`), reviewed 2026-11-30; workflow disabled until #13 |
-| #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | todo (human) |
+| #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | script written (`a04807d`), reviewed with Layer 2; user runs it |
 
 ### Layer 1 (fixed point: d19e592)
 | Ticket | Owns | Blocked by | Status |
@@ -29,12 +29,12 @@ Status: running
 | #15 Real network, App Group cache, Keychain | `Sources/LabHubCore/{URLSessionFeedTransport,AppGroupFeedCache,KeychainTokenStore}.swift` and their tests | #9 | done (`e6a1152`, fixes `9de6331`), reviewed |
 | #16 Widget schedule | `Sources/LabHubCore/WidgetTimeline.swift` and its test | #10 | done (`6dace86`, fixes `9de6331`), reviewed |
 
-### Layer 2 (fixed point: )
+### Layer 2 (fixed point: d3b5699)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #17 Live Activity decisions | `Sources/LabHubCore/LiveActivityPlan.swift` and its test; additive edits to `Refresher.swift` | #14 | todo |
-| #18 Xcode project and app screen | `project.yml`, `App/**`, `Widget/**` (stubs), `Shared/**` (empty), `.gitignore` | #14, #15 | todo |
-| #20 Vault: feed-changed push | vault `.github/workflows/feed.yml`, `.github/scripts/feed_changed_push.py` and its test | #12 | todo (main session) |
+| #17 Live Activity decisions | `Sources/LabHubCore/LiveActivityPlan.swift` and its test; additive edits to `Refresher.swift` | #14 | done (`e5e7836`, merged `d5f2981`), in review |
+| #18 Xcode project and app screen | `project.yml`, `App/**`, `Widget/**` (stubs), `Shared/**` (empty), `.gitignore` | #14, #15 | done (`a3a4303`, merged `dc71521`), in review |
+| #20 Vault: feed-changed push | vault `.github/workflows/feed.yml`, `.github/scripts/feed_changed_push.py` and its test | #12 | done (vault `e955d89`), in review |
 
 ### Layer 3 (fixed point: )
 | Ticket | Owns | Blocked by | Status |

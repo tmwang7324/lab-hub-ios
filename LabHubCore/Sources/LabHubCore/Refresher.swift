@@ -182,11 +182,10 @@ public struct Refresher: Sendable {
             }
         }
 
-        let moment = moment(fresh: freshFeed, cached: cached, problem: &problem, at: instant)
+        let (moment, feed) = resolution(fresh: freshFeed, cached: cached, problem: &problem, at: instant)
         var activity: LiveActivityOutcome?
         if let planner = liveActivity {
-            activity = await planner.plan(moment: moment,
-                                          nextKind: waitingKind(of: moment, fresh: freshFeed, cached: cached),
+            activity = await planner.plan(moment: moment, nextKind: waitingKind(of: moment, in: feed),
                                           trigger: trigger, at: instant)
         }
         return RefreshOutcome(moment: moment,
@@ -196,12 +195,12 @@ public struct Refresher: Sendable {
                               liveActivity: activity)
     }
 
-    /// The kind of the block a waiting Moment names (the Moment doesn't carry it). Work if it can't be found.
-    private func waitingKind(of moment: Moment, fresh: Feed?, cached: CachedFeed?) -> LiveActivityContentState.Kind {
+    /// The kind of the block a waiting Moment names (the Moment doesn't carry it), looked up in the feed the
+    /// Moment came from. Work if it can't be found.
+    private func waitingKind(of moment: Moment, in feed: Feed?) -> LiveActivityContentState.Kind {
         guard case .waiting(_, let id, _, _, _) = moment else { return .work }
-        let feed = fresh ?? cached.flatMap { try? Feed.decode($0.body, log: LabHubLog(sinks: [])) }
         let block = feed?.plans.flatMap(\.blocks).first { $0.id == id }
-        return block.flatMap { LiveActivityContentState.Kind(rawValue: $0.kind.rawValue) } ?? .work
+        return block.map { LiveActivityContentState.Kind($0.kind) } ?? .work
     }
 
     /// The cached feed, or `nil` when there is none or it can't be read (logged either way).
@@ -219,21 +218,23 @@ public struct Refresher: Sendable {
         }
     }
 
-    /// The Moment from the fresh feed, else the cached one. With neither, can't refresh; a cached feed
-    /// that no longer decodes adds the unreadable-feed problem, and a feed that is stale with nothing
-    /// current or upcoming adds the stale-feed problem, if nothing else explains it.
-    private func moment(fresh: Feed?, cached: CachedFeed?, problem: inout RefreshProblem?, at instant: Date) -> Moment {
-        if let fresh { return resolved(fresh, problem: &problem, at: instant) }
+    /// The Moment from the fresh feed, else the cached one, with the feed it came from (decoded once, so
+    /// the caller can look up the next block without decoding again). With neither feed, can't refresh
+    /// and no feed; a cached feed that no longer decodes adds the unreadable-feed problem, and a feed that
+    /// is stale with nothing current or upcoming adds the stale-feed problem, if nothing else explains it.
+    private func resolution(fresh: Feed?, cached: CachedFeed?, problem: inout RefreshProblem?,
+                            at instant: Date) -> (moment: Moment, feed: Feed?) {
+        if let fresh { return (resolved(fresh, problem: &problem, at: instant), fresh) }
         guard let cached else {
             log.warning(.moment, "no usable feed; can't refresh")
-            return .cantRefresh
+            return (.cantRefresh, nil)
         }
         guard let feed = try? Feed.decode(cached.body, log: log) else {
             problem = problem ?? .unreadableFeed
             log.warning(.cache, "the cached feed can't be read; can't refresh")
-            return .cantRefresh
+            return (.cantRefresh, nil)
         }
-        return resolved(feed, problem: &problem, at: instant)
+        return (resolved(feed, problem: &problem, at: instant), feed)
     }
 
     /// `Moment.resolve`, plus the stale-feed problem when it comes out can't refresh (the only way a

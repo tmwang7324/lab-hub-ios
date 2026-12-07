@@ -1,8 +1,10 @@
 # Codebase map
 
 ## Commands
-- Test (all, 253 tests in 36 suites as of 2026-11-30): `cd LabHubCore && swift test`
-- Vault tests (66 as of 2026-11-30): `cd <vault>/.github/scripts && python3 -I -m unittest discover -s .`
+- Test (322 tests in 45 suites as of 2026-12-06): `cd LabHubCore && swift test`
+- Vault tests (78 as of 2026-12-06): `cd <vault>/.github/scripts && python3 -I -B -m unittest discover -s .`
+- Generate the project and build unsigned: `xcodegen && xcodebuild -project LabHub.xcodeproj -scheme LabHub -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` (requires `Config/Secrets.xcconfig`)
+- Wizard syntax check: `bash -n Scripts/setup-wizard.sh`; the wizard itself requires human input.
 - Run the resolver: `cd LabHubCore && swift run labhub-moment Tests/LabHubCoreTests/Fixtures/feed-2026-11-20.json --at 2026-11-20T10:00:00-05:00` (`--quiet` hides the log; exit 0 answered, 1 bad feed, 2 bad arguments)
 - Also log to stderr: `LABHUB_LOG_STDERR=1`
 - Sanitize a real feed into a fixture: `python3 -I Scripts/sanitize_feed.py real-feed.json > LabHubCore/Tests/LabHubCoreTests/Fixtures/feed-YYYY-MM-DD.json` (tests: `Scripts/test_sanitize_feed.py`)
@@ -19,6 +21,7 @@
 - `Sources/LabHubCore/AppGroupFeedCache.swift`: `AppGroupFeedCache(directory:log:)`, one file `feed-cache.json` (body base64, `fetchedAt` as Double, etag), written `.atomic`. Missing or corrupt → `nil` (corrupt logs a warning); other read errors throw.
 - `Sources/LabHubCore/KeychainTokenStore.swift`: `KeychainTokenStore(service:account:accessGroup:log:)`, one generic-password item, `kSecAttrAccessibleAfterFirstUnlock`; a non-nil group also sets `kSecUseDataProtectionKeychain`. Throws `KeychainError(status:)`. Logs under `config`.
 - `Sources/LabHubCore/WidgetTimeline.swift`: `WidgetTimeline.entries(feedData:at:limit:log:)` → `[WidgetScheduleEntry{date, moment}]`: now, every future block start and end, and `generated_at + 26 h + 1 s` (because `isStale` uses `>`). Back-to-back blocks share one entry. No or undecodable feed → one `cantRefresh` entry. Capped at `WidgetTimeline.maxEntries` (60); the `now` entry is pinned and the oldest of the rest go first.
+- `Sources/LabHubCore/LiveActivityPlan.swift`: `LiveActivityPlan` maps moments to content and resolves display text from the cached feed, including staleness and a fallback when a fetch is needed. `LiveActivityPlanner` decides starts and updates, tracks swipe suppression, holds work content through a gap, and returns `LiveActivityOutcome` and `LiveActivityPhoneState` for the vault. `Refresher` can invoke the planner and exposes `liveActivityText` and `RefreshOutcome.liveActivity`.
 - `Sources/labhub-moment/main.swift`: CLI over `Moment.resolve`; switches over every `Moment` case, so a new case breaks it.
 
 ## Test helpers (`LabHubCore/Tests/LabHubCoreTests/`)
@@ -32,17 +35,19 @@
 
 ## Outside the package
 - `Config/Secrets.example.xcconfig` → copy to `Config/Secrets.xcconfig`
-- No `project.yml`, app target or widget target yet.
+- `project.yml` generates the ignored `LabHub.xcodeproj`, app and widget targets; do not edit the generated project by hand. `App/` has the SwiftUI screen, app lifecycle and `AppModel`, which refreshes on launch, foreground, pull and minute ticks. `Widget/` contains placeholder widget and Live Activity implementations for #21 and #22. `Shared/` holds ActivityKit attributes and shared cache and Keychain setup.
+- `Scripts/setup-wizard.sh` guides the human setup (#13); it has not been verified end to end. Its Copy step depends on #19.
 - Feed generator: vault repo `tmwang7324/Obsidian-Notes`, `.github/scripts/build_feed.py` and `.github/workflows/feed.yml`; output is `feed.json` on its `feed` branch. `[private]` task prefix → `"private": true`.
 - Live Activity tick: vault `.github/scripts/{live_activity_tick,apns}.py`, `.github/workflows/live-activity-tick.yml`. **Disabled** until setup #13; turn on with `gh workflow enable "Live Activity tick" -R tmwang7324/Obsidian-Notes`. `LA_PHONE_STATE` = `{activity: running|none|dismissed|unknown, started_at, swipe_reportable}`; `started_at` needs a UTC offset or it is dropped (no 7 h restart); `dismissed` with `swipe_reportable` false counts as `none`; the restart is tried once. The push-to-start attributes type is `LabHubActivityAttributes` (the widget's type must match).
+- Feed-changed push (#20): vault `.github/scripts/feed_changed_push.py` runs after publishing in `.github/workflows/feed.yml`. Push failures are best effort; cancellation between publishing and sending can still drop a push.
 
 ## Gotchas
 - A guardrail hook needs `Tests/LabHubCoreTests/XTests.swift` to exist and be non-empty before `Sources/LabHubCore/X.swift` can be written.
 - This repo is public (ADR 0004): no real plan text, ids or tokens in any commit.
-- `.gitignore` ignores only the root `Config/Secrets.xcconfig`, not a copy elsewhere.
+- `.gitignore` ignores `Secrets.xcconfig` at any path.
 - The decoder defaults a missing `private` to `false`.
 - The vault's Obsidian git backup commits and pushes anything in the vault, half-done work included, within minutes.
 - Worktree sub-agents branch from `origin/main`, not local `main`. While local `main` is unpushed, tell each implementer to `git reset --hard <base>` first.
 - The Keychain shared-group path (`accessGroup` non-nil) can't run under unsigned `swift test` (`errSecMissingEntitlement`, -34018); tests use `accessGroup: nil`. The group path is first checked by on-phone test 5 (#23).
 - The Edit hook needs a fresh Read of a file before every Edit, even right after one.
-- `xcodegen` is not installed (checked 2026-11-29). Installed SDKs: iOS 27.2 device and simulator.
+- `xcodegen` is installed (checked 2026-12-06). Installed SDKs include iOS 27.2 device and simulator.
