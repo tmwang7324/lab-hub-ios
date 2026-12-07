@@ -277,6 +277,12 @@ public actor LiveActivityPlanner {
         case .active:
             suppressed = false
             dismissalAcknowledged = false
+            // An activity the app did not start (the vault's push-to-start made it) has no known start.
+            // Without one the Action plans no 7 h restart, so the first sighting stands in for it.
+            if startedAt == nil {
+                startedAt = instant
+                log.info(.activity, "running activity with no known start: reporting the first sighting as its start")
+            }
         case .none:
             startedAt = nil
             dismissalAcknowledged = false
