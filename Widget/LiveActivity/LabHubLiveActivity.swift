@@ -17,7 +17,7 @@ struct LabHubLiveActivity: Widget {
         ActivityConfiguration(for: LabHubActivityAttributes.self) { context in
             LiveActivityLockScreenView(presentation: Self.presentation(for: context))
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.vertical, 10)
                 .activityBackgroundTint(nil)
         } dynamicIsland: { context in
             let shown = Self.presentation(for: context)
@@ -71,7 +71,7 @@ struct LiveActivityLockScreenView: View {
     let presentation: LiveActivityPresentation
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(presentation.label)
                     .font(.caption.weight(.semibold))
@@ -93,7 +93,8 @@ struct LiveActivityLockScreenView: View {
                 .lineLimit(presentation.showsButtons ? 1 : 2)
                 .minimumScaleFactor(0.8)
             if presentation.detail != nil || presentation.isFeedStale {
-                VStack(alignment: .leading, spacing: 2) {
+                // The stale warning shares the detail line instead of adding a row, so the view stays short.
+                HStack(spacing: 4) {
                     if let detail = presentation.detail {
                         Text(detail)
                             .font(.subheadline)
@@ -101,10 +102,12 @@ struct LiveActivityLockScreenView: View {
                             .lineLimit(1)
                     }
                     if presentation.isFeedStale {
-                        Label("May be out of date", systemImage: "clock.badge.exclamationmark")
-                            .font(.footnote)
+                        Text(presentation.detail == nil ? "May be out of date" : "\u{00B7} May be out of date")
+                            .font(.subheadline)
                             .foregroundStyle(.orange)
                             .lineLimit(1)
+                            .fixedSize()
+                            .layoutPriority(1)
                     }
                 }
             }
@@ -157,7 +160,7 @@ private func lockScreenPreview(label: String, title: String, detail: String?, co
         countdownEnd: countdown ? Date.now.addingTimeInterval(25 * 60) : nil,
         showsButtons: buttons, isFeedStale: stale, blockID: "2026-11-20#1", isCantRefresh: cantRefresh))
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .frame(width: 360)
 }
 

@@ -110,7 +110,14 @@ actor ActivityKitController: LiveActivityController {
 
     private func observe(id: String, startedHere: Bool) {
         guard observedIDs.insert(id).inserted else { return }
-        if startDates()[id] == nil { saveStartDate(Date(), for: id) }
+        if startDates()[id] == nil {
+            // An activity this controller did not start (the vault's push-to-start made it) has no recorded
+            // start. Record the earlier of now and its block start, once, and persist it: it is the single
+            // source of `started_at` for the vault, and it survives a relaunch.
+            let blockStart = Activity.activities.first(where: { $0.id == id })?.content.state.start
+            saveStartDate(LiveActivityPlan.conservativeStart(firstSeen: Date(), blockStart: blockStart), for: id)
+            log.info(.activity, "no recorded start for a running activity: recorded the earlier of now and its block start")
+        }
         log.info(.activity, "watching an activity (\(startedHere ? "started here" : "found"))")
         Task { await Self.watchTokens(id: id, of: self) }
         Task { await Self.watchState(id: id, of: self) }
