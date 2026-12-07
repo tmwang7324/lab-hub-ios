@@ -20,7 +20,7 @@ Status: running
 | #10 Moment names its block | `Sources/LabHubCore/Moment.swift`, `Sources/labhub-moment/main.swift`, `Tests/LabHubCoreTests/{MomentTests,IntegrationTests,DiagnosticsTests,EndToEndTests}.swift` | none | done (`875f8c0`), reviewed 2026-11-30 |
 | #11 Vault: `[private]` in the feed; sanitizer learns `private` | vault `.github/scripts/build_feed.py` and its tests; `Scripts/sanitize_feed.py`, `Tests/LabHubCoreTests/FixtureLeakTests.swift` | none | done (vault `70b031b`, here `6e09e15`), reviewed 2026-11-30 |
 | #12 Vault: scheduled Action | vault `.github/scripts/{live_activity_tick,apns}.py` and their tests, `.github/workflows/live-activity-tick.yml` | none | done (vault `26027e5` + `005485b`, here `70ed840`), reviewed 2026-11-30; workflow disabled until #13 |
-| #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | script written (`a04807d`), reviewed with Layer 2; user runs it |
+| #13 Setup wizard (human) | `Scripts/setup-wizard.sh` | none | script written (`a04807d`, fixes `361c6e9`, `3fa824d`), reviewed with Layer 2, closed 2026-12-07; user runs it |
 
 ### Layer 1 (fixed point: d19e592)
 | Ticket | Owns | Blocked by | Status |
@@ -32,9 +32,9 @@ Status: running
 ### Layer 2 (fixed point: d3b5699)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #17 Live Activity decisions | `Sources/LabHubCore/LiveActivityPlan.swift` and its test; additive edits to `Refresher.swift` | #14 | done (`e5e7836`, merged `d5f2981`), in review |
-| #18 Xcode project and app screen | `project.yml`, `App/**`, `Widget/**` (stubs), `Shared/**` (empty), `.gitignore` | #14, #15 | done (`a3a4303`, merged `dc71521`), in review |
-| #20 Vault: feed-changed push | vault `.github/workflows/feed.yml`, `.github/scripts/feed_changed_push.py` and its test | #12 | done (vault `e955d89`), in review |
+| #17 Live Activity decisions | `Sources/LabHubCore/LiveActivityPlan.swift` and its test; additive edits to `Refresher.swift` | #14 | done (`e5e7836`, merged `d5f2981`; fixes `5208b07`, `3fa824d`), reviewed, closed 2026-12-07 |
+| #18 Xcode project and app screen | `project.yml`, `App/**`, `Widget/**` (stubs), `Shared/**` (empty), `.gitignore` | #14, #15 | done (`a3a4303`, merged `dc71521`), reviewed, closed 2026-12-07 |
+| #20 Vault: feed-changed push | vault `.github/workflows/feed.yml`, `.github/scripts/feed_changed_push.py` and its test | #12 | done (vault `e955d89`, restored `174d4ba`, fix `e57f2e1`), reviewed, closed 2026-12-07 |
 
 ### Layer 3 (fixed point: )
 | Ticket | Owns | Blocked by | Status |
@@ -72,6 +72,12 @@ Paths without a prefix are under `LabHubCore/`.
 - Review report, including open run issues: `code review/2026-11-30-lock-screen-slice-layers-0-1.md` (not committed).
 - **Next:** Layer 2 (#17, #18, #20). #13 (the wizard) is still todo.
 
+## Resume notes (2026-12-07)
+
+- Layer 2 is built, reviewed and closed (#13 script, #17, #18, #20). `main` = `origin/main` = `3fa824d` (another session squashed the fixes after `39b57ac` into it and pushed). 322 Swift and 81 vault tests pass; unsigned build passes.
+- Review report: `code review/2026-12-04-lock-screen-slice-layer-2.md` (now committed).
+- **Next:** Layer 3 (#19, #21, #22), fixed point = HEAD at start. P7 (push-started activity has no `started_at`) goes to #19 and #22.
+
 ## Review log
 
 ### Layer 0
@@ -101,3 +107,18 @@ Skipped at the user's request (2026-11-29), to save tokens. Reopened at the user
 | P7 | Spec | fixed (auto, `9de6331`) | cap pins the `now` entry | |
 | S1–S3 | Standards | fixed by Spec P2, P1, P7 (`9de6331`) | re-checked 2026-11-30 | |
 | S4–S6 | Standards | leave | user's choice (2026-11-30) | |
+
+### Layer 2 (fixed point `d3b5699`, fixes squashed in `3fa824d`, 322 tests)
+| Finding | Axis | Choice | Reason | Rule |
+|---|---|---|---|---|
+| P1–P3 | Spec | fixed (auto, `5208b07`) | can't refresh updates once; swipe not re-armed by an old dismissal; `isStale` on Live Activity text | |
+| P4 | Spec | partly fixed (`361c6e9`), rest left | user's choice (2026-12-06): bash copy of five rules kept, labelled "change both together" | |
+| P5 | Spec | fixed (auto, `361c6e9`) | no placeholder pushed as a secret | |
+| P6 | Spec | fix (`3fa824d`) | user chose: buttons stay through a gap until the next block | |
+| P7 | Spec | carried | to #19 and #22 | |
+| P8 | Spec | settled | Copy step marked #19; stages 5 and 10 approved; `Shared/` kept | |
+| S1 | Standards | fix (`5208b07`) | started before the choice; user then chose fix | |
+| S2 | Standards | fix (`3fa824d`) | token out of argv | |
+| S3 | Standards | fix (vault `e57f2e1`) | push step `continue-on-error`; cancel case noted | |
+| S4 | Standards | fix (`3fa824d`) | one decode; one owner for the kind mapping | |
+| S5–S9 | Standards | leave | not selected by the user (2026-12-06) | |

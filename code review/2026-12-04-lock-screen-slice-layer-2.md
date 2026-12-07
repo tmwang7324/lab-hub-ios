@@ -12,6 +12,8 @@ Date: 2026-12-04. Spec: #8. Tickets: #17, #18, #20 (vault), and the #13 setup sc
 |---|---|---|---|---|
 | 2 | #17, #18, #13 script, #20 | here `d3b5699..dc71521`; vault `e955d89` (`.github/` only) | 8: 5 should-fix, 3 nit | 9: 3 should-fix, 6 nit |
 
+**Closed 2026-12-07:** #13, #17, #18 and #20.
+
 Result: P1, P2, P3, P5, P6, S1, S2 and S4 fixed; S3 partly fixed (cancellation remains); P4 left by choice after a partial fix; P7 carried to #19 and #22; P8 settled (the `Shared/` files are kept); S5–S9 left, not selected.
 
 ## Where things stand
@@ -21,7 +23,7 @@ Result: P1, P2, P3, P5, P6, S1, S2 and S4 fixed; S3 partly fixed (cancellation r
   - #18: `a3a4303`, merged in `dc71521`.
   - #13 setup script: `a04807d`.
   - #20: vault `e955d89`.
-- **Integration check (2026-12-06):** all four local agent branches are merged into `main` through `af1e7ed`; #20 is in the vault, including the S3 fix `e57f2e1` (cancellation can still drop a push). No new branch merge was needed.
+- **Integration check (2026-12-06):** all four local agent branches are merged into `main` through `af1e7ed`; #20 is in the vault, including the S3 fix `e57f2e1` (cancellation can still drop a push). No new branch merge was needed. Afterwards `main` was reset and the fixes since `39b57ac` (S2 `16c5b63`, S4 and P6 `1427e72`, merge `af1e7ed`) were squashed into `3fa824d` with these docs, and pushed. Its code is identical to `af1e7ed`.
 - **Tests (2026-12-06):** 322 Swift tests in 45 suites, 78 vault tests, and 5 sanitizer tests pass; `bash -n Scripts/setup-wizard.sh` passes. Swift tests required access outside the sandbox for system facilities.
 - **Build (2026-12-06):** `xcodegen` followed by an unsigned `xcodebuild` for the generic iOS Simulator succeeds.
 - **Simulator:** #18's implementer ran the app with normal signing, and it fetched the real feed.
@@ -35,9 +37,9 @@ None for #20.
 | P1 | should-fix | The Live Activity is updated every minute while in can't refresh | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:29-30`, `:72-74` | fixed (`5208b07`, merged `39b57ac`) |
 | P2 | should-fix | The swipe rule is re-armed by an old dismissal after a launch | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:226-234`, `:66-78` | fixed (`5208b07`, merged `39b57ac`) |
 | P3 | should-fix | The text lookup drops `isStale`, so the Live Activity can't mark a stale block | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:84-93`, `:110-132`; `Refresher.swift:130-133` | fixed (`5208b07`, merged `39b57ac`) |
-| P4 | should-fix | The setup script copies `AppConfig.validate`'s rules in bash instead of running it | `Scripts/setup-wizard.sh:220-232`, `:205` | partly fixed (`361c6e9`): comments are read the way the app reads them, and the copy is labelled. Running the Swift check needs a new executable in `Package.swift`, outside the owned files: your choice |
+| P4 | should-fix | The setup script copies `AppConfig.validate`'s rules in bash instead of running it | `Scripts/setup-wizard.sh:220-232`, `:205` | partly fixed (`361c6e9`): comments are read the way the app reads them, and the copy is labelled. Running the Swift check needs a new executable in `Package.swift`, outside the owned files. **Left** (your choice, 2026-12-06): five short rules are cheaper to keep in sync by hand than a new executable |
 | P5 | should-fix | The setup script could push a placeholder as `APNS_TEAM_ID` or `APNS_TOPIC` | `Scripts/setup-wizard.sh:302-303` | fixed (`361c6e9`) |
-| P6 | nit | With the app open, the buttons disappear when a work block ends, before the next block starts | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:36-41`, `:236-238` | fixed (`1427e72`, merged `af1e7ed`): hold work content through a gap |
+| P6 | nit | With the app open, the buttons disappear when a work block ends, before the next block starts | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:36-41`, `:236-238` | fixed (in `3fa824d`; was `1427e72`): while the activity shows a work block, a move to a waiting gap sends no update (`LiveActivityPlan.holdsWorkBlock`, `LiveActivityPlan.swift:65`, used at `:288`). Applies to every trigger. The vault Action still turns to waiting at its next tick |
 | P7 | nit | A Live Activity started by a push has no `started_at`, so it never restarts | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:276-282` | carried to #19 and #22 |
 | P8 | nit | Copy step before #19; stages 5 and 10 go beyond #13; files added to `Shared/` | `Scripts/setup-wizard.sh:354`; `Shared/LabHubActivityAttributes.swift:11-15`, `Shared/LabHubStores.swift:8-48` | Copy step fixed (`361c6e9`). You approved stages 5 and 10. The `Shared/` files are kept: #21 and #22 need them |
 
@@ -47,14 +49,14 @@ None for #20.
 | ID | Severity | What | Location (at `dc71521`, vault at `e955d89`) | Status |
 |---|---|---|---|---|
 | S1 | should-fix | A cache read error in `liveActivityText` is silent | `LabHubCore/Sources/LabHubCore/Refresher.swift:130-133` | fixed with P3 (`5208b07`), before you chose it |
-| S2 | should-fix | The token is passed to `awk -v`, so it shows in `ps` | `Scripts/setup-wizard.sh:212-215` | fixed (`16c5b63`) |
+| S2 | should-fix | The token is passed to `awk -v`, so it shows in `ps` | `Scripts/setup-wizard.sh:212-215` | fixed (in `3fa824d`; was `16c5b63`): the value reaches awk through `ENVIRON`, so it stays out of `ps` and keeps its backslashes |
 | S3 | should-fix | A rejected push turns the feed run red; a cancel can drop it | vault `.github/workflows/feed.yml:52-60` | partly fixed (vault `e57f2e1`): failure no longer makes the run red; cancellation can still drop a push |
-| S4 | nit | `waitingKind` decodes the feed a second time; kind is mapped through raw strings | `LabHubCore/Sources/LabHubCore/Refresher.swift:198-203` | fixed (`1427e72`, merged `af1e7ed`) |
-| S5 | nit | `plan` is long; the closure that sets `running` is hard to read | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:246-305` | open |
-| S6 | nit | `aps-environment` is always `development` | `project.yml:57` | open |
-| S7 | nit | `SWIFT_VERSION 6.0` against swift-tools 6.4 | `project.yml:410` | open |
-| S8 | nit | A redundant `.gitignore` line | `.gitignore:13-14` | open |
-| S9 | nit | `HEX.match` should be `fullmatch`; an unused `argv`; a redundant assert | vault `.github/scripts/feed_changed_push.py:36`, `:39`, `:44`; `test_feed_changed_push.py:188-189` | open |
+| S4 | nit | `waitingKind` decodes the feed a second time; kind is mapped through raw strings | `LabHubCore/Sources/LabHubCore/Refresher.swift:198-203` | fixed (in `3fa824d`; was `1427e72`): one decode per refresh; `LiveActivityContentState.Kind.init(_: Block.Kind)` (`LiveActivityPlan.swift:15`) owns the mapping |
+| S5 | nit | `plan` is long; the closure that sets `running` is hard to read | `LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:246-305` | left: not selected (P6 made `plan` a little longer) |
+| S6 | nit | `aps-environment` is always `development` | `project.yml:57` | left: not selected; needed before TestFlight |
+| S7 | nit | `SWIFT_VERSION 6.0` against swift-tools 6.4 | `project.yml:410` | left: not selected |
+| S8 | nit | A redundant `.gitignore` line | `.gitignore:13-14` | left: not selected |
+| S9 | nit | `HEX.match` should be `fullmatch`; an unused `argv`; a redundant assert | vault `.github/scripts/feed_changed_push.py:36`, `:39`, `:44`; `test_feed_changed_push.py:188-189` | left: not selected |
 
 ## Other issues found in the run
 
@@ -71,6 +73,7 @@ None for #20.
   - #18's previews compile but haven't been opened in Xcode.
   - The clock tick and foreground refresh haven't been seen running.
   - The widget extension was built but never run.
+- **Phone and vault disagree on a gap (P6):** the app holds a work block through a gap, but the vault Action turns the activity to waiting at its next tick (vault `.github/scripts/live_activity_tick.py:65-74`), so the buttons last only until that push. Left for #22 or a vault change.
 - **Not installed:** shellcheck.
 - **Not checked:** the GitHub API call that the setup script's stage 6 uses to create and delete a test variable (the Spec reviewer didn't check it).
 
@@ -79,6 +82,10 @@ None for #20.
 - Vault backup `113c7c9` (6:11 PM, most likely from another device) deleted #20's two scripts and its `feed.yml` step. They were restored at your request in vault `174d4ba`. All 77 vault tests pass, and feed run 47444986896 ran the push step, which succeeded. A device without them could delete them again unless it pulls first.
 
 - A reply was cut off before the wizard was written. It was written afterwards.
+- **Feed builder marked a task starting with "Close" as a break** (vault `.github/scripts/build_feed.py:34`, prefix match at `:250`). Found while you tested on 2026-12-06; "close" removed from `BREAK_WORDS` at your request (vault `90cd23e`, 3 new tests, 81 vault tests pass).
+- **`main` rewritten by another session:** after `af1e7ed`, `main` was reset and the work squashed into `3fa824d` (code identical), which also committed and pushed this report. Nothing was lost.
+- The S4 and P6 implementer flagged `log.warning(.moment, ...)` at `Refresher.swift:229` as outside the batch's categories. Checked: `moment` is a defined `LogCategory` (`Logging.swift`), so it is not an issue.
+- The auto-mode classifier failed once on the merge command; the retry worked.
 - #18's implementer couldn't run compound `git` commands in its worktree, so it ran them one at a time.
 
 ## Layer 2: full reports
