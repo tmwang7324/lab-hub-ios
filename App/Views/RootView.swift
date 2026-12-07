@@ -26,6 +26,7 @@ struct RootView: View {
                         }
                     }
                 }
+                PushTokensSection(rows: PushTokenCenter.shared.rows)
                 Section("Cached feed") {
                     LabeledContent("Age", value: Self.age(state.cacheAge))
                     VStack(alignment: .leading, spacing: 2) {

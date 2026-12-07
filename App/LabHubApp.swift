@@ -17,6 +17,7 @@ struct LabHubApp: App {
             RootView(state: model.state) {
                 await model.refresh(.pullToRefresh)
             }
+            .whatHappenedSheet()
             .task { await model.start() }
             .task(id: scenePhase == .active) {
                 guard scenePhase == .active else { return }

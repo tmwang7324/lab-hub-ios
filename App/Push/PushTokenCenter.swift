@@ -66,9 +66,9 @@ final class PushTokenCenter {
         show(.updateToken, PushTokenRegistrar.hex(token), await registrar.registerUpdateToken(token))
     }
 
-    /// After a refresh: reports the phone state when the refresher has a Live Activity planner.
-    func didRefresh(_ outcome: RefreshOutcome) async {
-        guard let state = outcome.liveActivity?.phoneState else { return }
+    /// The phone state from `LiveActivityHost.phoneStates` (after every refresh and on activity events).
+    /// Unchanged states are not rewritten.
+    func phoneState(_ state: LiveActivityPhoneState) async {
         show(.phoneState, String(decoding: state.jsonData(), as: UTF8.self), await registrar.report(phoneState: state))
     }
 

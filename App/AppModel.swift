@@ -32,6 +32,7 @@ final class AppModel {
         self.log = log
         self.refresher = Refresher(transport: URLSessionFeedTransport(tokenStore: tokenStore, log: log),
                                    store: AppGroupFeedCache(directory: directory, log: log),
+                                   liveActivity: LiveActivityHost.planner,
                                    log: log)
         var initial = ScreenState.initial
         initial.cachePath = LabHubStores.cacheFileURL(directory: directory).path

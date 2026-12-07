@@ -13,7 +13,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         application.registerForRemoteNotifications()
+        Self.forwardLiveActivityTokens()
         return true
+    }
+
+    /// The Live Activity host (#22) publishes tokens and the phone state as streams; this is their one
+    /// consumer, and `PushTokenCenter` is the one writer of those variables.
+    private static func forwardLiveActivityTokens() {
+        LiveActivityHost.start()
+        Task { @MainActor in
+            for await token in LiveActivityHost.pushToStartTokens { await PushTokenCenter.shared.pushToStartToken(token) }
+        }
+        Task { @MainActor in
+            for await update in LiveActivityHost.updateTokens { await PushTokenCenter.shared.updateToken(update.token) }
+        }
+        Task { @MainActor in
+            for await state in LiveActivityHost.phoneStates { await PushTokenCenter.shared.phoneState(state) }
+        }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
