@@ -1,4 +1,4 @@
-// The lock screen widgets (#21): inline, rectangular and circular faces of the current Moment.
+// The lock screen widget (#21): a rectangular face of the current Moment (the only family offered).
 // The bundle lists this type by name (`MomentWidget`); keep it. A tap opens the app, which is what a
 // widget without a deep link does.
 
@@ -15,6 +15,6 @@ struct MomentWidget: Widget {
         }
         .configurationDisplayName("Lab Hub")
         .description("Where you are in today's plan.")
-        .supportedFamilies([.accessoryInline, .accessoryRectangular, .accessoryCircular])
+        .supportedFamilies([.accessoryRectangular])
     }
 }

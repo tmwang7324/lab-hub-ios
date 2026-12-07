@@ -1,6 +1,8 @@
-// The three lock screen faces of a Moment. Display only: a tap opens the app (a widget does that by default).
+// The lock screen face of a Moment: one rectangular widget (the only family; inline and circular were
+// dropped 2026-12-07 to keep the lock screen uncluttered). Display only: a tap opens the app (a widget
+// does that by default).
 //
-// Every Moment case is drawn in every family. Staleness shows as an exclamation mark and "May be out of
+// Every Moment case is drawn. Staleness shows as an exclamation mark and "May be out of
 // date"; a private block's Moment already holds only "Busy", so the text is drawn as given and nothing
 // private can appear here.
 
@@ -52,33 +54,10 @@ struct MomentFace {
 }
 
 struct MomentWidgetView: View {
-    @Environment(\.widgetFamily) private var family
     let entry: MomentEntry
 
     var body: some View {
-        let face = MomentFace(entry.moment)
-        switch family {
-        case .accessoryInline: InlineMomentView(face: face)
-        case .accessoryCircular: CircularMomentView(face: face)
-        default: RectangularMomentView(face: face)
-        }
-    }
-}
-
-struct InlineMomentView: View {
-    let face: MomentFace
-
-    var body: some View {
-        // The inline slot is one short line: the icon, the text, then the time when there is one.
-        if let time = face.keyTime {
-            Label {
-                Text("\(face.isStale ? "! " : "")\(face.text) \(face.timeWord) \(time, format: .dateTime.hour().minute())")
-            } icon: {
-                Image(systemName: face.symbol)
-            }
-        } else {
-            Label(face.text, systemImage: face.symbol)
-        }
+        RectangularMomentView(face: MomentFace(entry.moment))
     }
 }
 
@@ -112,51 +91,13 @@ struct RectangularMomentView: View {
     }
 }
 
-struct CircularMomentView: View {
-    let face: MomentFace
-
-    var body: some View {
-        ZStack {
-            AccessoryWidgetBackground()
-            VStack(spacing: 0) {
-                Image(systemName: face.isStale ? "exclamationmark.triangle.fill" : face.symbol)
-                    .font(.caption)
-                if let time = face.keyTime {
-                    Text(time, format: .dateTime.hour().minute())
-                        .font(.system(size: 13, weight: .semibold))
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                } else {
-                    Text(face.label)
-                        .font(.system(size: 10, weight: .semibold))
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-                }
-            }
-            .widgetAccentable()
-        }
-    }
-}
-
-// MARK: - Previews: every family, with every Moment case on its timeline (stale and private included).
+// MARK: - Preview: every Moment case on the timeline (stale and private included).
 
 private let previewEntries = MomentSamples.all.enumerated().map { index, moment in
     MomentEntry(date: Date(timeIntervalSinceReferenceDate: 800_000_000 + Double(index)), moment: moment)
 }
 
-#Preview("Inline", as: .accessoryInline) {
-    MomentWidget()
-} timeline: {
-    for entry in previewEntries { entry }
-}
-
 #Preview("Rectangular", as: .accessoryRectangular) {
-    MomentWidget()
-} timeline: {
-    for entry in previewEntries { entry }
-}
-
-#Preview("Circular", as: .accessoryCircular) {
     MomentWidget()
 } timeline: {
     for entry in previewEntries { entry }
