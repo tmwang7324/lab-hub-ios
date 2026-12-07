@@ -1,29 +1,16 @@
-// PLACEHOLDER owned by ticket #21 (inline, rectangular and circular lock screen widgets).
-// Replace the provider and view; keep the type name `MomentWidget`, which the bundle lists.
+// The lock screen widgets (#21): inline, rectangular and circular faces of the current Moment.
+// The bundle lists this type by name (`MomentWidget`); keep it. A tap opens the app, which is what a
+// widget without a deep link does.
 
 import SwiftUI
 import WidgetKit
 
-struct PlaceholderEntry: TimelineEntry {
-    let date: Date
-}
-
-struct PlaceholderProvider: TimelineProvider {
-    func placeholder(in context: Context) -> PlaceholderEntry { PlaceholderEntry(date: .now) }
-
-    func getSnapshot(in context: Context, completion: @escaping @Sendable (PlaceholderEntry) -> Void) {
-        completion(PlaceholderEntry(date: .now))
-    }
-
-    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<PlaceholderEntry>) -> Void) {
-        completion(Timeline(entries: [PlaceholderEntry(date: .now)], policy: .never))
-    }
-}
-
 struct MomentWidget: Widget {
+    static let kind = "LabHubMoment"
+
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "LabHubMoment", provider: PlaceholderProvider()) { _ in
-            Text("Lab Hub")
+        StaticConfiguration(kind: Self.kind, provider: MomentTimelineProvider()) { entry in
+            MomentWidgetView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Lab Hub")
