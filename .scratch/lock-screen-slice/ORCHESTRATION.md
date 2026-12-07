@@ -2,7 +2,7 @@
 
 Spec: #8 (tickets #9–#23)
 Batch start SHA: 3bfb796
-Status: running
+Status: done (agent work); #23 is the user's on-phone checks
 
 ## Rules for this batch
 
@@ -36,12 +36,14 @@ Status: running
 | #18 Xcode project and app screen | `project.yml`, `App/**`, `Widget/**` (stubs), `Shared/**` (empty), `.gitignore` | #14, #15 | done (`a3a4303`, merged `dc71521`), reviewed, closed 2026-12-07 |
 | #20 Vault: feed-changed push | vault `.github/workflows/feed.yml`, `.github/scripts/feed_changed_push.py` and its test | #12 | done (vault `e955d89`, restored `174d4ba`, fix `e57f2e1`), reviewed, closed 2026-12-07 |
 
-### Layer 3 (fixed point: )
+### Layer 3 (fixed point: 6bde5c0)
+Orchestrator choices (2026-12-07): P7 goes to #19 only (add-only change in `LiveActivityPlan.swift` + test). Edits to shared app files (`App/Views/RootView.swift`, `App/LabHubApp.swift`, `App/AppModel.swift`, `Widget/LabHubWidgetBundle.swift`, `project.yml`, Info.plists, entitlements) are reported by implementers and applied by the orchestrator after merge.
+
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #19 Push tokens: register, show, refetch on push | `Sources/LabHubCore/PushTokenRegistrar.swift` and its test, `App/Push/**`, `App/Config/PushTokensSection.swift` | #12, #14, #18 | todo |
-| #21 Lock screen widgets | `Widget/Widgets/**` | #16, #18 | todo |
-| #22 Live Activity with buttons | `Widget/LiveActivity/**`, `App/LiveActivity/**`, `Shared/Intents/**` | #17, #18 | todo |
+| #19 Push tokens: register, show, refetch on push | `Sources/LabHubCore/PushTokenRegistrar.swift` and its test, `App/Push/**`, `App/Config/PushTokensSection.swift` | #12, #14, #18 | done (`30376e6`, merged `d43e836`; wiring `55589bb`; fixes `6fc838f` merged `deea1bc`), reviewed, closed 2026-12-07 |
+| #21 Lock screen widgets | `Widget/Widgets/**` | #16, #18 | done (`1ab332f`, merged `8d916cc`; rectangular only `7771ff2`), reviewed, closed 2026-12-07 |
+| #22 Live Activity with buttons | `Widget/LiveActivity/**`, `App/LiveActivity/**`, `Shared/Intents/**` | #17, #18 | done (`f876c6e`, merged `ba47f39`; fixes `6fc838f` merged `deea1bc`), reviewed, closed 2026-12-07 |
 
 ### Layer 4 (fixed point: )
 | Ticket | Owns | Blocked by | Status |
@@ -122,3 +124,14 @@ Skipped at the user's request (2026-11-29), to save tokens. Reopened at the user
 | S3 | Standards | fix (vault `e57f2e1`) | push step `continue-on-error`; cancel case noted | |
 | S4 | Standards | fix (`3fa824d`) | one decode; one owner for the kind mapping | |
 | S5–S9 | Standards | leave | not selected by the user (2026-12-06) | |
+
+### Layer 3 (fixed point `6bde5c0`, Spec fixes merged at `deea1bc`, 357 tests)
+| Finding | Axis | Choice | Reason | Rule |
+|---|---|---|---|---|
+| P1 | Spec | fixed (auto, `6fc838f`) | controller's persisted start date is the single source of `started_at`; planner P7 change reverted, old test passes unchanged | |
+| P2 | Spec | fixed (auto, `6fc838f`) | push-started activity records the earlier of first sighting and block start (`LiveActivityPlan.conservativeStart`) | |
+| P3 | Spec | fixed (auto, `6fc838f`) | stale label inline; estimated ~130 pt, unmeasured | |
+| P4 | Spec | leave | `dynamicIsland` required by the API; small | |
+| S1 | Standards | fixed by P1 (`6fc838f`) | | |
+| S2–S10 | Standards | deferred | user reviewing by hand after the explainer (2026-12-07) | |
+| scope | — | user's choice | lock screen widget rectangular only (`7771ff2`), noted on #21 | |
