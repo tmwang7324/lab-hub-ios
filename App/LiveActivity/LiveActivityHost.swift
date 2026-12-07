@@ -46,10 +46,13 @@ enum LiveActivityHost {
             // Not wired into the Refresher: plan here, from the Moment that is on screen.
             activity = await planner.plan(moment: outcome.moment, trigger: trigger, at: .now)
         }
-        // The planner doesn't know when a pushed activity started; the controller does.
+        // One source of `started_at`: the controller's persisted start date, which survives a relaunch and
+        // covers an activity the vault's push started. The planner's value (memory only) is a fallback for
+        // when the controller has none.
         var state = activity.phoneState
-        if state.activity == .running, state.startedAt == nil {
-            state = LiveActivityPhoneState(activity: .running, startedAt: await controller.phoneState().startedAt,
+        if state.activity == .running {
+            let persisted = await controller.phoneState().startedAt
+            state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
                                            swipeReportable: state.swipeReportable)
         }
         await controller.publish(state)

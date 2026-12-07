@@ -66,6 +66,16 @@ public enum LiveActivityPlan {
         showsButtons(for: current) && new?.phase == .waiting
     }
 
+    /// The start time to record for a running activity the app did not start (the vault's push-to-start
+    /// made it). The app first sees it some time after iOS started it, so the first sighting can be hours
+    /// late. The content state's `start` (the block start) is an upper bound on when it began, so the earlier
+    /// of the two is used: an earlier start only makes the vault's restart earlier, which is safe against
+    /// iOS's 8 h limit. The planner does not use this; the app's controller records it once and persists it.
+    public static func conservativeStart(firstSeen: Date, blockStart: Date?) -> Date {
+        guard let blockStart else { return firstSeen }
+        return min(firstSeen, blockStart)
+    }
+
     /// Triggers that may start an activity: the app is on screen. A widget timeline runs in the
     /// extension and a feed-changed push in the background, and neither can start one.
     static func mayStart(on trigger: RefreshTrigger) -> Bool {
@@ -277,12 +287,6 @@ public actor LiveActivityPlanner {
         case .active:
             suppressed = false
             dismissalAcknowledged = false
-            // An activity the app did not start (the vault's push-to-start made it) has no known start.
-            // Without one the Action plans no 7 h restart, so the first sighting stands in for it.
-            if startedAt == nil {
-                startedAt = instant
-                log.info(.activity, "running activity with no known start: reporting the first sighting as its start")
-            }
         case .none:
             startedAt = nil
             dismissalAcknowledged = false
