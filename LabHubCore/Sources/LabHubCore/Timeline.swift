@@ -21,6 +21,16 @@ public struct TimelineRow: Equatable, Sendable, Identifiable {
     public let isCurrent: Bool
 
     public var id: String { blockID }
+
+    public init(blockID: String, start: Date, end: Date, text: String, status: Status, isBreak: Bool, isCurrent: Bool) {
+        self.blockID = blockID
+        self.start = start
+        self.end = end
+        self.text = text
+        self.status = status
+        self.isBreak = isBreak
+        self.isCurrent = isCurrent
+    }
 }
 
 public enum DayTimeline {
