@@ -70,6 +70,10 @@ _Avoid_: done for today, no plan today
 Done, Failed or Skipped on a work block, tapped on the Live Activity or in the app; both behave the same. Failed also opens the what-happened note.
 _Avoid_: action, tab, intent
 
+**Block activity dismissal**:
+The removal of the current block's Live Activity by a swipe or block button. Done and Skipped dismiss it after the event is safely queued; Failed dismisses it after the note is submitted. Closing the note without submitting leaves the block unmarked and the activity visible. A swipe does not change the block’s outcome. A block button has the same dismissal effect whether tapped in the app or on the Live Activity. A dismissal remains in effect for that block across app and phone restarts; the next block can have its own Live Activity when it starts.
+_Avoid_: completing the Live Activity
+
 **Block event**:
 One tap on a block button, recorded with its own id, the block as the tap saw it (id and task text), the status, the tap time and an optional what-happened note.
 _Avoid_: log, tap log, message
