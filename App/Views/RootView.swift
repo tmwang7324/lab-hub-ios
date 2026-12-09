@@ -19,7 +19,11 @@ struct RootView: View {
                     }
                 }
                 Section("Today") {
-                    TimelineView(rows: state.timeline)
+                    if state.hasRefreshed {
+                        DayTimelineView(rows: state.timeline)
+                    } else {
+                        ProgressView("Loading")
+                    }
                 }
                 Section("Config") {
                     ForEach(state.config) { row in

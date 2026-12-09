@@ -58,6 +58,9 @@ final class AppModel {
         let ticket = nextTicket
         nextTicket += 1
         let outcome = await refresher.refresh(trigger: trigger, at: instant)
+        // Read before the guard and assigned together with the Moment below, with no suspension in between,
+        // so the card and the timeline always come from the same refresh.
+        let timeline = await timelineRows(at: instant)
         guard ticket > appliedTicket else { return }
         appliedTicket = ticket
 
@@ -65,7 +68,7 @@ final class AppModel {
         state.problem = Self.problem(after: outcome, trigger: trigger, previous: state.problem)
         state.cacheAge = outcome.cacheAge
         state.hasRefreshed = true
-        state.timeline = await timelineRows(at: instant)
+        state.timeline = timeline
         // The widget keeps the schedule it last built until iOS asks again, so after a fetch tell it to
         // rebuild from the feed just cached. A clock tick fetches nothing, so it has nothing new to show.
         if trigger.fetchesFeed {

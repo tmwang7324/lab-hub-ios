@@ -4,7 +4,7 @@
 import LabHubCore
 import SwiftUI
 
-struct TimelineView: View {
+struct DayTimelineView: View {
     let rows: [TimelineRow]
 
     var body: some View {
@@ -87,7 +87,7 @@ private func previewRow(_ id: Int, _ text: String, _ status: TimelineRow.Status,
 #Preview("Timeline, mid-day") {
     List {
         Section("Today") {
-            TimelineView(rows: [
+            DayTimelineView(rows: [
                 previewRow(1, "Write the report", .done),
                 previewRow(2, "Busy", .failed),
                 previewRow(3, "Review the notes", .planned, current: true),
@@ -100,5 +100,5 @@ private func previewRow(_ id: Int, _ text: String, _ status: TimelineRow.Status,
 }
 
 #Preview("Timeline, no plan") {
-    List { Section("Today") { TimelineView(rows: []) } }
+    List { Section("Today") { DayTimelineView(rows: []) } }
 }

@@ -17,7 +17,7 @@ Codex review: off until the watcher labels a PR (PR 34 was never labeled)
 
 ## Layers
 
-### Layer 0 (fixed point: )
+### Layer 0 (fixed point: 78a2828)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
 | #32 Contract: Block event types, sender and store protocols, fakes | `Sources/LabHubCore/Contracts.swift` (add only), `Tests/LabHubCoreTests/{Fakes,ContractsTests}.swift` | none | done (Codex, PR 34 merged; 363 tests pass on the Mac) |
@@ -40,4 +40,16 @@ Paths without a prefix are under `LabHubCore/`.
 
 ## Review log
 
-Layer 0 review: pending.
+### Layer 0 (Standards + Spec reviewers, no Codex yet, no council; full reports in `code review/2026-12-09-block-buttons-layer-0.md`)
+| IDs | Choice | Reason |
+|---|---|---|
+| S5, P2 (shared lock) | fixed (auto) | Two reviewers agree: tick and tap workflows now share group `plan-writes` (deviates from #25's `log-block` group name); push retry resets to origin/main and re-runs instead of a half rebase |
+| S4, P5 (dry run, job permissions) | fixed (auto) | Missed marking is its own job, skipped on dry run, only it has write permission |
+| S3, P6a, S1, S2 | fixed | Git log failure fails the run; event id canonicalized; block id fullmatch; no input echoed in reasons |
+| S7, P3 (plan selection) | fixed (auto) | Current block's plan, else today in New York, else next block's plan; test with tomorrow in the feed |
+| S6, S8, S9, S11, S12, P8, P9 | fixed | Timeline read with the Moment in one step; `DayTimelineView`; exhaustive status switch; loading gate; extra tests |
+| P1, S5b (one pending run per group) | open, decided for #27 | The sender must not treat 204 as sent: #27's `GitHubDispatchSender` waits for its run to finish before the queue sends the next event |
+| P4 (struck rows) | left | Writer can't render them; documented in `log_block.py` and CODEBASE |
+| P6b, P6c | left for #27, #29 | Queue owns double taps; #29 contract already sends the real task text from the cache |
+| P7 | approved deviation | `Moment.displayText` internal, reported here |
+| S10 (fixed time column width) | left | Cosmetic; revisit on the phone

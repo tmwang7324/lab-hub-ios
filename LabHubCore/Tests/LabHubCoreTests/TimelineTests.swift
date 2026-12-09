@@ -56,6 +56,27 @@ struct TimelineTests {
         #expect(result.first?.blockID == "2026-11-10#1")
     }
 
+    @Test("after today's last block it still shows today, though tomorrow's plan is in the feed")
+    func tomorrowInTheFeed() throws {
+        let data = try Fixture.mutatedDays("feed-2026-11-20") { days in
+            var tomorrow = days[days.count - 1]
+            tomorrow["date"] = "2026-11-21"
+            var block = (tomorrow["blocks"] as! [[String: Any]])[0]
+            block["row"] = 1
+            block["start"] = "2026-11-21T09:30:00-05:00"
+            block["end"] = "2026-11-21T10:30:00-05:00"
+            tomorrow["blocks"] = [block]
+            days.append(tomorrow)
+        }
+        // 23:00 on Nov 20: nothing is current, and the next block is tomorrow's.
+        let result = try DayTimeline.rows(feedData: data, at: ny("2026-11-20 23:00"))
+        #expect(result.map(\.blockID) == ["2026-11-20#1", "2026-11-20#2", "2026-11-20#3"])
+        #expect(result.allSatisfy { !$0.isCurrent })
+        // Early on Nov 21 the plan dated that day is on.
+        let morning = try DayTimeline.rows(feedData: data, at: ny("2026-11-21 06:00"))
+        #expect(morning.map(\.blockID) == ["2026-11-21#1"])
+    }
+
     @Test("no plan for the day gives no rows")
     func noPlan() throws {
         #expect(try rows("feed-2026-11-20", at: "2026-12-25 10:00").isEmpty)

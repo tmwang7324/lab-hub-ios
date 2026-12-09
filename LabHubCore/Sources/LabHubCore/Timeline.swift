@@ -36,23 +36,32 @@ public struct TimelineRow: Equatable, Sendable, Identifiable {
 public enum DayTimeline {
     /// The rows for the plan that is on today, in the plan's own order.
     ///
-    /// "Today's plan" is the plan that holds the block the Moment names (current or next), so a plan
-    /// that runs past midnight stays the plan until the next one starts; with no such block it is the
-    /// plan dated today in New York, and with neither the result is empty. Throws if the feed can't be decoded.
+    /// "Today's plan" is, in this order: the plan that holds the block the Moment says is current (so a
+    /// plan that runs past midnight stays the plan until the next one starts), else the plan dated today in
+    /// New York, else the plan that holds the next block, else nothing. A finished day therefore stays on
+    /// screen in the evening even though the feed already holds tomorrow's plan. Throws if the feed can't be
+    /// decoded.
     public static func rows(feedData: Data, at instant: Date, log: LabHubLog = .shared) throws -> [TimelineRow] {
         let feed = try Feed.decode(feedData, log: log)
         let moment = Moment.resolve(feed: feed, at: instant, log: log)
 
-        var named: String?
-        var currentID: String?
+        var heldID: String?       // the block the Moment says is current, work or break
+        var highlightID: String?  // the one to highlight: a work block only
+        var nextID: String?
         switch moment {
-        case .inBlock(_, let id, _, _, _): (named, currentID) = (id, id)
-        case .inBreak(_, let id, _, _, _), .waiting(_, let id, _, _, _): (named, currentID) = (id, nil)
-        case .nothingLeft, .cantRefresh: (named, currentID) = (nil, nil)
+        case .inBlock(_, let id, _, _, _): (heldID, highlightID) = (id, id)
+        case .inBreak(_, let id, _, _, _): heldID = id
+        case .waiting(_, let id, _, _, _): nextID = id
+        case .nothingLeft, .cantRefresh: break
+        }
+        func planHolding(_ id: String?) -> Plan? {
+            guard let id else { return nil }
+            return feed.plans.first { plan in plan.blocks.contains { $0.id == id } }
         }
 
-        let plan = feed.plans.first { plan in plan.blocks.contains { $0.id == named } }
+        let plan = planHolding(heldID)
             ?? feed.plans.first { $0.date == newYorkDate(of: instant) }
+            ?? planHolding(nextID)
         guard let plan else {
             log.info(.moment, "timeline at \(instant): no plan for the day")
             return []
@@ -60,9 +69,19 @@ public enum DayTimeline {
         log.info(.moment, "timeline: \(plan.blocks.count) block(s) from the plan of \(plan.date)")
         return plan.blocks.map { block in
             TimelineRow(blockID: block.id, start: block.start, end: block.end,
-                        text: Moment.displayText(for: block),
-                        status: TimelineRow.Status(rawValue: block.status?.rawValue ?? "") ?? .planned,
-                        isBreak: block.kind == .break, isCurrent: block.id == currentID)
+                        text: Moment.displayText(for: block), status: status(of: block),
+                        isBreak: block.kind == .break, isCurrent: block.id == highlightID)
+        }
+    }
+
+    /// A block with no status in the feed is planned. Exhaustive, so a new feed status breaks the build here.
+    private static func status(of block: Block) -> TimelineRow.Status {
+        switch block.status {
+        case nil, .planned: .planned
+        case .done: .done
+        case .failed: .failed
+        case .skipped: .skipped
+        case .missed: .missed
         }
     }
 
