@@ -2,7 +2,7 @@
 
 Spec: #37 (tickets #38-#42)
 Batch start SHA: 88827cf
-Status: not started
+Status: running (layer 1 done, layer 2: #39 and #41 built, #40 open)
 Tests by: claude
 Batch PR: pending
 Codex review: label codex:review on the batch PR
