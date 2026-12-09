@@ -25,10 +25,10 @@ Codex review: off until the watcher labels a PR (PR 34 was never labeled)
 | #26 Timeline with the current block in orange | `App/Views/TimelineView.swift`; optional `Sources/LabHubCore/Timeline.swift` + test | none | built (371 tests, unsigned build succeeds on the Mac; type is `DayTimeline` because WidgetKit has `Timeline`) |
 | #28 Missed after an hour (main session) | vault `.github/scripts/{live_activity_tick,test_live_activity_tick}.py`, `.github/workflows/live-activity-tick.yml` | none | built (Obsidian-Notes PR 6) |
 
-### Layer 1 (fixed point: )
+### Layer 1 (fixed point: ac2c6a5)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #27 Mark a block from the app | `Sources/LabHubCore/{EventQueue,AppGroupEventStore,GitHubDispatchSender}.swift` + tests, `App/Views/BlockButtonsView.swift` | #32, #25 | todo |
+| #27 Mark a block from the app | `Sources/LabHubCore/{EventQueue,AppGroupEventStore,GitHubDispatchSender}.swift` + tests, `App/Views/BlockButtonsView.swift` (also `BlockLookup.swift`, `Shared/EventQueueHost.swift` added by the orchestrator) | #32, #25 | built, 405 tests + build pass on the Mac before the review fixes |
 
 ### Layer 2 (fixed point: )
 | Ticket | Owns | Blocked by | Status |
@@ -53,3 +53,18 @@ Paths without a prefix are under `LabHubCore/`.
 | P6b, P6c | left for #27, #29 | Queue owns double taps; #29 contract already sends the real task text from the cache |
 | P7 | approved deviation | `Moment.displayText` internal, reported here |
 | S10 (fixed time column width) | left | Cosmetic; revisit on the phone
+
+### Layer 1 (Standards + Spec reviewers; Codex off; no council; report `code review/2026-12-09-block-buttons-layer-1.md`)
+| IDs | Choice | Reason |
+|---|---|---|
+| S1, P5 (double taps) | fixed (auto) | Queue ignores a second tap on a block that has one waiting (first wins); `waitingMarks` restores "Marked" after a restart; buttons also hidden when the plan already shows the block answered |
+| S2, P2 (silent drop, coarse refusal) | fixed (auto) | Only `failure` and a 422 are refusals; timed_out, startup_failure, skipped etc. are transient; a drop is announced (`drops()`) and shown as a notice, the block's "Marked" is cleared |
+| S5, P1 (run matching) | fixed (auto) | Vault `run-name: Log block <event id>`; the sender matches `display_title`; clock allowance 10 s |
+| S4 (poll blip re-dispatches) | fixed | Three failed polls in a row before the wait gives up |
+| S6, P3 (no reentrancy test) | fixed (auto) | `GatedSender` test: a tap during an in-flight send waits behind it, one at a time, in order. A cancellation test was left out (a checked continuation isn't cancellable) |
+| S3 (no background time) | fixed | `AppModel` runs sends inside `beginBackgroundTask`; long runs stay best effort, a resend is safe |
+| P4 (clock tick drains) | fixed | Every refresh drains if anything is waiting |
+| S7 (silent stuck queue) | fixed | `lastProblem` shown under the waiting line |
+| S8, S9 | fixed | Newest-only count stream; notice when a tap can't be queued |
+| S10, S11 | left | Corrupt-file `.bak` and a monotonic clock: nits; revisit if either bites |
+| P6 | recorded | CODEBASE says `send` returns after a successful run, not at the 204 |

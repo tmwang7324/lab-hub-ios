@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import LabHubCore
 
@@ -17,8 +18,102 @@ private func tap(_ queue: EventQueue, _ id: String, _ status: TapStatus = .done,
     await queue.markBlock(blockID: id, taskText: "Task \(id)", status: status, note: note, at: ny(at))
 }
 
+/// A sender whose `send` waits until the test releases it, so a tap or a drain can arrive while a send is in
+/// flight (the actor is re-entered at that await).
+private final class GatedSender: BlockEventSender, @unchecked Sendable {
+    private struct State {
+        var inFlight = 0
+        var maxInFlight = 0
+        var sent: [String] = []
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    let entered: AsyncStream<String>
+    private let enteredContinuation: AsyncStream<String>.Continuation
+
+    init() { (entered, enteredContinuation) = AsyncStream.makeStream(of: String.self) }
+
+    var maxInFlight: Int { state.withLock { $0.maxInFlight } }
+    var sentBlocks: [String] { state.withLock { $0.sent } }
+
+    func send(_ event: BlockEvent) async throws {
+        state.withLock { $0.inFlight += 1; $0.maxInFlight = max($0.maxInFlight, $0.inFlight) }
+        await withCheckedContinuation { continuation in
+            state.withLock { $0.waiters.append(continuation) }
+            enteredContinuation.yield(event.blockID)  // after the waiter is registered, so release() always finds it
+        }
+        state.withLock { $0.inFlight -= 1; $0.sent.append(event.blockID) }
+    }
+
+    func release() {
+        let next = state.withLock { $0.waiters.isEmpty ? nil : $0.waiters.removeFirst() }
+        next?.resume()
+    }
+}
+
 @Suite("EventQueue")
 struct EventQueueTests {
+    @Test("a tap made while a send is in flight waits behind it: one send at a time, in order")
+    func tapDuringASend() async {
+        let sender = GatedSender()
+        let queue = EventQueue(store: FakeBlockEventStore(), sender: sender, log: LogRecorder().log)
+        let first = Task { await tap(queue, "2026-11-20#1") }
+        var entered = sender.entered.makeAsyncIterator()
+        #expect(await entered.next() == "2026-11-20#1")  // the first send is in flight
+
+        await tap(queue, "2026-11-20#2")  // returns at once: the running drain owns it
+        await queue.drain()               // so does a second drain
+        #expect(await queue.pending == 2)
+        #expect(sender.maxInFlight == 1)
+
+        sender.release()
+        #expect(await entered.next() == "2026-11-20#2")
+        sender.release()
+        await first.value
+        #expect(sender.sentBlocks == ["2026-11-20#1", "2026-11-20#2"])
+        #expect(sender.maxInFlight == 1)
+        #expect(await queue.pending == 0)
+    }
+
+    @Test("a second tap on a block that already has one waiting is ignored")
+    func secondTapIsIgnored() async {
+        let (queue, sender, store) = makeQueue(script: [.failure(FakeError.offline), .failure(FakeError.offline)])
+        await tap(queue, "2026-11-20#1", .done)
+        await tap(queue, "2026-11-20#1", .skipped)
+        #expect(await queue.pending == 1)
+        #expect(await queue.waitingMarks == ["2026-11-20#1": .done])
+        #expect(Set(sender.sentEvents.map(\.eventID)).count == 1)  // only the first event was ever sent
+        #expect(store.stored.map(\.status) == [.done])
+    }
+
+    @Test("a dropped event is announced by its block id")
+    func droppedEventIsAnnounced() async {
+        let (queue, _, _) = makeQueue(script: [.failure(Refused()), .failure(Refused()), .failure(Refused())])
+        var drops = await queue.drops().makeAsyncIterator()
+        await tap(queue, "2026-11-20#1")
+        await queue.drain()
+        await queue.drain()
+        #expect(await drops.next() == "2026-11-20#1")
+        #expect(await queue.pending == 0)
+        #expect(await queue.waitingMarks.isEmpty)
+    }
+
+    @Test("lastProblem says why the queue is holding events, and clears when a send works")
+    func lastProblem() async {
+        let cases: [(Error, SendProblem)] = [
+            (DispatchError.noToken, .noToken), (DispatchError.http(403), .tokenRejected), (DispatchError.http(404), .tokenRejected),
+            (URLError(.notConnectedToInternet), .offline), (DispatchError.runNotFound, .vault), (Refused(), .vault),
+        ]
+        for (error, expected) in cases {
+            let (queue, _, _) = makeQueue(script: [.failure(error), .success(())])
+            #expect(await queue.lastProblem == nil)
+            await tap(queue, "2026-11-20#1")
+            #expect(await queue.lastProblem == expected)
+            await queue.drain()
+            #expect(await queue.lastProblem == nil)
+        }
+    }
+
     @Test("sends events in tap order")
     func sendsInTapOrder() async {
         let (queue, sender, _) = makeQueue(script: [.success(()), .success(()), .success(())])

@@ -7,8 +7,9 @@
 // when the vault's run has finished successfully. Resending is always safe: the vault skips an `Event-Id`
 // it already has.
 //
-// The run is found by time: the newest log-block run created after this dispatch started (a few seconds of
-// clock allowance, small enough that a run of the previous event, which takes longer than that, can't match).
+// The run is found by its name and its time: the vault names each run "Log block <event id>" (`run-name` in
+// log-block.yml), so the newest run with this event's id that was created after this dispatch started is
+// this event's run. A run of another event, or one started by hand, never matches.
 //
 // Needs the token's Actions permission (read and write). Logs hold block ids and statuses only: never the
 // token, the task or the note.
@@ -70,6 +71,8 @@ public enum DispatchError: Error, Equatable, Sendable {
     case runNotFound
     /// The run was cancelled (for example by GitHub's concurrency rule).
     case runCancelled
+    /// The run ended without succeeding or clearly failing (timed out, startup failure, skipped). Sent again.
+    case runEnded(String)
     /// The run didn't finish in time.
     case runTimedOut
 }
@@ -79,13 +82,14 @@ public struct DispatchTiming: Sendable {
     public var pollInterval: Duration
     public var findRunWithin: Duration
     public var finishWithin: Duration
-    /// Allowance for the phone's clock being a little behind GitHub's, in seconds.
+    /// Allowance for the phone's clock being a little off GitHub's, in seconds. The run is also matched by
+    /// its name, so this only has to keep an earlier run of the same event from being taken for this one.
     public var clockAllowance: TimeInterval
     public var sleep: @Sendable (Duration) async throws -> Void
     public var now: @Sendable () -> Date
 
     public init(pollInterval: Duration = .seconds(3), findRunWithin: Duration = .seconds(30),
-                finishWithin: Duration = .seconds(180), clockAllowance: TimeInterval = 3,
+                finishWithin: Duration = .seconds(180), clockAllowance: TimeInterval = 10,
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.pollInterval = pollInterval
@@ -126,7 +130,8 @@ public struct GitHubDispatchSender: BlockEventSender {
             if status == 422 { throw EventRefused(reason: "dispatch answered 422") }
             throw DispatchError.http(status)
         }
-        try await waitForRun(token: token, since: dispatchedAt.addingTimeInterval(-timing.clockAllowance), blockID: event.blockID)
+        try await waitForRun(token: token, since: dispatchedAt.addingTimeInterval(-timing.clockAllowance),
+                             eventID: event.eventID.uuidString.lowercased(), blockID: event.blockID)
     }
 
     // MARK: - Waiting for the run
@@ -136,18 +141,36 @@ public struct GitHubDispatchSender: BlockEventSender {
             let status: String
             let conclusion: String?
             let createdAt: Date
-            enum CodingKeys: String, CodingKey { case status, conclusion, createdAt = "created_at" }
+            let displayTitle: String?
+            enum CodingKeys: String, CodingKey { case status, conclusion, createdAt = "created_at", displayTitle = "display_title" }
         }
         let workflowRuns: [Run]
         enum CodingKeys: String, CodingKey { case workflowRuns = "workflow_runs" }
     }
 
-    private func waitForRun(token: String, since: Date, blockID: String) async throws {
+    /// How many run-list requests in a row may fail before the wait gives up. The dispatch already happened,
+    /// so a blip must not make the queue dispatch the event again.
+    private static let maxPollFailures = 3
+
+    private func waitForRun(token: String, since: Date, eventID: String, blockID: String) async throws {
         let started = timing.now()
         let findBy = started.addingTimeInterval(seconds(timing.findRunWithin))
         let finishBy = started.addingTimeInterval(seconds(timing.finishWithin))
+        var failures = 0
         while true {
-            let run = try await newestRun(token: token, since: since)
+            let run: RunList.Run?
+            do {
+                run = try await newestRun(token: token, since: since, eventID: eventID)
+                failures = 0
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                failures += 1
+                log.warning(.network, "run list for block \(blockID) failed (\(type(of: error))); \(failures) in a row")
+                if failures >= Self.maxPollFailures { throw error }
+                try await timing.sleep(timing.pollInterval)
+                continue
+            }
             if let run {
                 if run.status == "completed" {
                     switch run.conclusion {
@@ -157,9 +180,13 @@ public struct GitHubDispatchSender: BlockEventSender {
                     case "cancelled":
                         log.warning(.network, "run for block \(blockID) was cancelled")
                         throw DispatchError.runCancelled
+                    case "failure":
+                        log.error(.network, "run for block \(blockID) finished: failure")
+                        throw EventRefused(reason: "failure")
                     default:
-                        log.error(.network, "run for block \(blockID) finished: \(run.conclusion ?? "no conclusion")")
-                        throw EventRefused(reason: run.conclusion ?? "no conclusion")
+                        // Timed out, startup failure, skipped...: the vault never said no, so try again.
+                        log.warning(.network, "run for block \(blockID) ended: \(run.conclusion ?? "no conclusion")")
+                        throw DispatchError.runEnded(run.conclusion ?? "none")
                     }
                 }
                 if timing.now() >= finishBy {
@@ -174,14 +201,16 @@ public struct GitHubDispatchSender: BlockEventSender {
         }
     }
 
-    private func newestRun(token: String, since: Date) async throws -> RunList.Run? {
+    private func newestRun(token: String, since: Date, eventID: String) async throws -> RunList.Run? {
         let request = DispatchRequest.runs(token: token, baseURL: baseURL)
         let (data, response) = try await perform(request)
         guard response.statusCode == 200 else { throw DispatchError.http(response.statusCode) }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let list = try decoder.decode(RunList.self, from: data)
-        return list.workflowRuns.filter { $0.createdAt >= since }.max { $0.createdAt < $1.createdAt }
+        return list.workflowRuns
+            .filter { $0.createdAt >= since && ($0.displayTitle ?? "").lowercased().contains(eventID) }
+            .max { $0.createdAt < $1.createdAt }
     }
 
     // MARK: - Network

@@ -42,7 +42,10 @@ private final class FakeGitHub: @unchecked Sendable {
         var sleeps = 0
         var requests: [URLRequest] = []
         var dispatchBody: Data?
+        var dispatchedEventID = ""
         var runsStatus = 200
+        var failFirstPolls = 0
+        var strayRun = false  // also list a finished run of ANOTHER event, created after the dispatch
     }
     let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -54,19 +57,22 @@ private final class FakeGitHub: @unchecked Sendable {
             let body = bodyData(request)
             return state.withLock { s in
                 s.dispatchBody = body
+                if let body, let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                   let inputs = json["inputs"] as? [String: String] { s.dispatchedEventID = inputs["event_id"] ?? "" }
                 s.dispatchedAt = s.now
                 return reply(request, status: s.dispatchStatus)
             }
         }
         return state.withLock { s in
             s.polls += 1
-            if s.runsStatus != 200 { return reply(request, status: s.runsStatus) }
+            if s.runsStatus != 200 || s.polls <= s.failFirstPolls { return reply(request, status: s.runsStatus == 200 ? 500 : s.runsStatus) }
             guard let at = s.dispatchedAt, !s.runScript.isEmpty else { return reply(request, status: 200, body: #"{"workflow_runs":[]}"#) }
-            let answer = s.runScript[min(s.polls - 1, s.runScript.count - 1)]
+            let answer = s.runScript[min(s.polls - 1 - s.failFirstPolls, s.runScript.count - 1)]
             let conclusion = answer.conclusion.map { "\"\($0)\"" } ?? "null"
-            let old = #"{"id":1,"status":"completed","conclusion":"success","created_at":"\#(iso(at.addingTimeInterval(-40)))"}"#
-            let mine = #"{"id":2,"status":"\#(answer.status)","conclusion":\#(conclusion),"created_at":"\#(iso(at.addingTimeInterval(s.runCreatedOffset)))"}"#
-            return reply(request, status: 200, body: #"{"workflow_runs":[\#(mine),\#(old)]}"#)
+            let old = #"{"id":1,"status":"completed","conclusion":"success","display_title":"Log block 00000000-0000-0000-0000-000000000001","created_at":"\#(iso(at.addingTimeInterval(-40)))"}"#
+            let mine = #"{"id":2,"status":"\#(answer.status)","conclusion":\#(conclusion),"display_title":"Log block \#(s.dispatchedEventID)","created_at":"\#(iso(at.addingTimeInterval(s.runCreatedOffset)))"}"#
+            let stray = #"{"id":3,"status":"completed","conclusion":"success","display_title":"Log block 00000000-0000-0000-0000-000000000002","created_at":"\#(iso(at.addingTimeInterval(s.runCreatedOffset + 1)))"}"#
+            return reply(request, status: 200, body: #"{"workflow_runs":[\#(s.strayRun ? stray + "," : "")\#(mine),\#(old)]}"#)
         }
     }
 
@@ -136,6 +142,47 @@ struct GitHubDispatchSenderTests {
         github.state.withLock { $0.runScript = [("completed", "failure")] }
         await #expect(throws: EventRefused.self) { try await github.sender().send(sample) }
         #expect((EventRefused(reason: "failure") as Error) is RejectedEventError)
+    }
+
+    @Test("a run that timed out or was skipped is not a refusal either")
+    func otherConclusionsAreTransient() async {
+        for conclusion in ["timed_out", "startup_failure", "skipped", "neutral", "action_required"] {
+            let github = FakeGitHub()
+            github.state.withLock { $0.runScript = [("completed", conclusion)] }
+            do {
+                try await github.sender().send(sample)
+                Issue.record("expected a throw for \(conclusion)")
+            } catch {
+                #expect(error as? DispatchError == .runEnded(conclusion))
+                #expect(!(error is RejectedEventError))
+            }
+        }
+    }
+
+    @Test("a finished run of another event is never taken for this one")
+    func otherEventsRunIsIgnored() async throws {
+        let github = FakeGitHub()
+        github.state.withLock { $0.strayRun = true; $0.runScript = [("in_progress", nil), ("completed", "success")] }
+        try await github.sender().send(sample)
+        #expect(github.state.withLock { $0.polls } == 2)  // it waited for its own run; the stray success would have ended it at once
+    }
+
+    @Test("a failed poll does not make the sender dispatch again, up to three in a row")
+    func pollBlipsAreTolerated() async throws {
+        let github = FakeGitHub()
+        github.state.withLock { $0.failFirstPolls = 2; $0.runScript = [("completed", "success")] }
+        try await github.sender().send(sample)
+        #expect(github.state.withLock { $0.requests.filter { $0.httpMethod == "POST" }.count } == 1)
+        #expect(github.state.withLock { $0.polls } == 3)
+
+        let down = FakeGitHub()
+        down.state.withLock { $0.failFirstPolls = 5; $0.runScript = [("completed", "success")] }
+        do {
+            try await down.sender().send(sample)
+            Issue.record("expected a throw")
+        } catch {
+            #expect(error as? DispatchError == .http(500))
+        }
     }
 
     @Test("a cancelled run is not a refusal, so the event is sent again")

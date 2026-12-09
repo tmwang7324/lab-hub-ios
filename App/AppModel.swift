@@ -4,6 +4,7 @@
 import Foundation
 import LabHubCore
 import Observation
+import UIKit
 import WidgetKit
 
 @MainActor
@@ -44,16 +45,43 @@ final class AppModel {
     }
 
     /// A tap on Done or Skipped for the block the Moment names: queue the event and start sending. The send
-    /// waits for the vault's run, so it runs in a `Task`; the buttons give way to a "Marked" line at once.
-    /// Failed doesn't come here: it opens the what-happened form, which sends the Failed event.
+    /// waits for the vault's run, so it runs in a `Task` with background time (the phone is usually locked
+    /// right after a tap); the buttons give way to a "Marked" line at once. Failed doesn't come here: it opens
+    /// the what-happened form, which sends the Failed event.
     func mark(_ status: TapStatus, at instant: Date = .now) {
         guard case .inBlock(_, let blockID, _, _, _) = state.moment, state.marked[blockID] == nil else { return }
+        state.notice = nil
         state.marked[blockID] = status
         Task {
-            if await EventQueueHost.mark(blockID: blockID, status: status, at: instant) == false {
-                state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
+            let queued = await Self.withBackgroundTime("send tap") {
+                await EventQueueHost.mark(blockID: blockID, status: status, at: instant)
             }
+            if !queued {
+                state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
+                state.notice = "Can't mark this block yet: today's plan isn't loaded. Pull down to refresh."
+            }
+            state.sendProblem = await EventQueueHost.shared.lastProblem
         }
+    }
+
+    /// Sends what is waiting, if anything. Not awaited by refreshes: a send waits for the vault's run.
+    private func drainQueue() async {
+        guard await EventQueueHost.shared.pending > 0 else { return }
+        await Self.withBackgroundTime("send taps") { await EventQueueHost.shared.drain() }
+        state.sendProblem = await EventQueueHost.shared.lastProblem
+    }
+
+    /// Runs `work` with background time, so a send that has started can finish after the phone locks.
+    /// iOS ends the time after about 30 seconds; the vault's run can take longer, in which case the event stays
+    /// queued and the vault skips it if it is sent again (its Event-Id is already there).
+    private static func withBackgroundTime<T>(_ name: String, _ work: () async -> T) async -> T {
+        let handle = BackgroundTaskHandle()
+        handle.id = UIApplication.shared.beginBackgroundTask(withName: name) { [handle] in
+            MainActor.assumeIsolated { handle.end() }
+        }
+        let result = await work()
+        handle.end()
+        return result
     }
 
     /// Launch: check the config, copy the bundled token into the Keychain, then refresh. Once only.
@@ -64,9 +92,20 @@ final class AppModel {
         state.config = ScreenState.configRows(from: issues)
         // Before the first fetch, so the transport reads the token this build carries.
         _ = await TokenSync.sync(bundled: config[AppConfig.Key.githubToken.rawValue] ?? "", store: tokenStore, log: log)
-        // The screen's "waiting to be sent" count follows the queue.
+        // The screen's "waiting to be sent" count, and which blocks have a tap waiting (also after a restart),
+        // follow the queue; so does the notice for a tap the vault refused.
         Task {
-            for await count in await EventQueueHost.shared.pendingCounts() { state.pendingEvents = count }
+            let queue = EventQueueHost.shared
+            for await count in await queue.pendingCounts() {
+                state.pendingEvents = count
+                for (blockID, status) in await queue.waitingMarks { state.marked[blockID] = status }
+            }
+        }
+        Task {
+            for await blockID in await EventQueueHost.shared.drops() {
+                state.marked[blockID] = nil
+                state.notice = "The vault did not accept a tap. That block still shows as it is in the plan."
+            }
         }
         await refresh(.appLaunch)
     }
@@ -92,11 +131,9 @@ final class AppModel {
             WidgetCenter.shared.reloadAllTimelines()
             log.info(.widget, "asked the widget to reload after a \(trigger.rawValue) refresh")
         }
-        // Launch, foreground and a pull send what is still waiting. A clock tick fetches nothing and sends nothing.
+        // Every refresh (launch, foreground, pull, feed push, and the minute tick) sends what is still waiting.
         // Not awaited: a send waits for the vault's run.
-        if trigger.fetchesFeed {
-            Task { await EventQueueHost.shared.drain() }
-        }
+        Task { await drainQueue() }
         await LiveActivityHost.didRefresh(outcome, trigger: trigger)
     }
 
@@ -111,5 +148,17 @@ final class AppModel {
     /// `nil` from it means "nothing new to say" and the last problem stays.
     static func problem(after outcome: RefreshOutcome, trigger: RefreshTrigger, previous: RefreshProblem?) -> RefreshProblem? {
         trigger.fetchesFeed ? outcome.problem : (outcome.problem ?? previous)
+    }
+}
+
+/// One background-task assignment, ended once. Main actor only.
+@MainActor
+private final class BackgroundTaskHandle {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

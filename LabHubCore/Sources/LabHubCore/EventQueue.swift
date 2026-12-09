@@ -11,6 +11,19 @@ import Foundation
 /// `EventQueue.maxRefusals` times, so one bad event can't hold back every later one.
 public protocol RejectedEventError: Error {}
 
+/// Why the queue is holding events, in a word the screen can explain. Never carries text from an event.
+public enum SendProblem: Equatable, Sendable {
+    /// No GitHub token is stored.
+    case noToken
+    /// GitHub answered 401, 403 or 404: the token lacks Actions read and write on the vault repo, or the
+    /// `log-block` workflow isn't on its default branch yet.
+    case tokenRejected
+    /// The network failed.
+    case offline
+    /// The dispatch worked but the vault run didn't finish well, or didn't show up in time.
+    case vault
+}
+
 public actor EventQueue {
     /// How many times a refused event is tried before it is dropped.
     public static let maxRefusals = 3
@@ -26,9 +39,13 @@ public actor EventQueue {
     private var refusals: [UUID: Int] = [:]
     private var draining = false
     private var watchers: [UUID: AsyncStream<Int>.Continuation] = [:]
+    private var dropWatchers: [UUID: AsyncStream<String>.Continuation] = [:]
 
     /// Events given up on after `maxRefusals` refused sends, since the queue was created.
     public private(set) var dropped = 0
+
+    /// Why the last send failed, or `nil` when the last send worked (or none has run).
+    public private(set) var lastProblem: SendProblem?
 
     public init(store: any BlockEventStore, sender: any BlockEventSender, log: LabHubLog = .shared) {
         self.store = store
@@ -49,10 +66,24 @@ public actor EventQueue {
     /// How many events are waiting to be sent.
     public var pending: Int { events.count }
 
+    /// The waiting taps by block, so the screen can show "Marked" for a block whose tap hasn't landed yet,
+    /// also after a restart. Only Done and Skipped are ever queued from the app buttons; Failed arrives with its note.
+    public var waitingMarks: [String: TapStatus] {
+        Dictionary(events.map { ($0.blockID, $0.status) }, uniquingKeysWith: { _, later in later })
+    }
+
     /// The one entry point for a tap, used by the app and by the Live Activity's buttons: build the event
     /// (a new id, so a retry is the same event), queue it, save, and send what is waiting.
+    ///
+    /// A block that already has a tap waiting is not tapped twice: the first tap wins, and the new one is
+    /// ignored (the vault would otherwise apply both and keep the later Actual end, story 12).
     public func markBlock(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async {
         reloadIfNeeded()
+        if events.contains(where: { $0.blockID == blockID }) {
+            log.info(.activity, "block \(blockID) already has a tap waiting; ignoring this one")
+            await drain()
+            return
+        }
         let event = BlockEvent(eventID: UUID(), blockID: blockID, taskText: taskText, status: status, tappedAt: at, note: note)
         events.append(event)
         persist()
@@ -81,14 +112,17 @@ public actor EventQueue {
                         refusals[event.eventID] = nil
                         dropped += 1
                         remove(event)
+                        for continuation in dropWatchers.values { continuation.yield(event.blockID) }
                         continue
                     }
                     refusals[event.eventID] = count
                 }
+                lastProblem = Self.problem(for: error)
                 log.warning(.activity, "event for block \(event.blockID) not sent (\(type(of: error))); \(events.count) waiting")
                 return
             }
             refusals[event.eventID] = nil
+            lastProblem = nil
             remove(event)
             log.info(.activity, "event for block \(event.blockID) sent; \(events.count) waiting")
         }
@@ -97,7 +131,7 @@ public actor EventQueue {
     /// The waiting count now, then again whenever it changes. For the screen's "still waiting" line.
     public func pendingCounts() -> AsyncStream<Int> {
         let id = UUID()
-        let (stream, continuation) = AsyncStream.makeStream(of: Int.self, bufferingPolicy: .unbounded)
+        let (stream, continuation) = AsyncStream.makeStream(of: Int.self, bufferingPolicy: .bufferingNewest(1))
         watchers[id] = continuation
         continuation.onTermination = { [weak self] _ in
             Task { await self?.stopWatching(id) }
@@ -106,10 +140,35 @@ public actor EventQueue {
         return stream
     }
 
+    /// The block id of each event the queue gives up on (refused `maxRefusals` times), as it happens, so the
+    /// screen can say a tap was not accepted instead of showing "Marked" forever.
+    public func drops() -> AsyncStream<String> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream.makeStream(of: String.self, bufferingPolicy: .unbounded)
+        dropWatchers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.stopWatchingDrops(id) }
+        }
+        return stream
+    }
+
     // MARK: - Private
 
     private func stopWatching(_ id: UUID) {
         watchers[id] = nil
+    }
+
+    private func stopWatchingDrops(_ id: UUID) {
+        dropWatchers[id] = nil
+    }
+
+    private static func problem(for error: Error) -> SendProblem {
+        switch error {
+        case DispatchError.noToken: .noToken
+        case DispatchError.http(let status) where [401, 403, 404].contains(status): .tokenRejected
+        case is URLError: .offline
+        default: .vault
+        }
     }
 
     private func publish() {

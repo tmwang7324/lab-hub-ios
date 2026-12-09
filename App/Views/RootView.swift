@@ -17,8 +17,8 @@ struct RootView: View {
                 Section("Now") {
                     if state.hasRefreshed {
                         MomentCard(moment: state.moment, problem: state.problem)
-                        BlockButtonsView(moment: state.moment, marked: state.marked, mark: mark, openWhatHappened: openWhatHappened)
-                        PendingTapsView(count: state.pendingEvents)
+                        BlockButtonsView(moment: state.moment, marked: state.marked, timeline: state.timeline, mark: mark, openWhatHappened: openWhatHappened)
+                        PendingTapsView(count: state.pendingEvents, problem: state.sendProblem, notice: state.notice)
                     } else {
                         ProgressView("Loading")
                     }
