@@ -6,6 +6,8 @@
 // What is here: the protocols for the network, the cached feed, the token store and the Live
 // Activity; the refresh triggers; and the Live Activity content state (the exact JSON the vault
 // Action sends). In-memory stand-ins for every protocol live in the test target (Fakes.swift).
+// log-block.yml workflow_dispatch string inputs: event_id, block_id, task_text, status
+// (done|failed|skipped), tapped_at (ISO 8601 with UTC offset), note (may be empty).
 
 import Foundation
 
@@ -172,4 +174,68 @@ public enum RefreshTrigger: String, CaseIterable, Sendable {
     case clockTick = "clock_tick"
     case widgetTimeline = "widget_timeline"
     case feedChangedPush = "feed_changed_push"
+}
+
+// MARK: - Block events
+
+// Vault log-block.yml workflow_dispatch inputs (strings): event_id, block_id, task_text,
+// status (done|failed|skipped), tapped_at (ISO 8601 with UTC offset), and note (may be empty).
+
+public enum TapStatus: String, Codable, Sendable { case done, failed, skipped }
+
+/// A tap as observed by the phone. Task text and notes are private and must never be logged.
+public struct BlockEvent: Codable, Equatable, Sendable {
+    public let eventID: UUID
+    public let blockID: String
+    public let taskText: String
+    public let status: TapStatus
+    public let tappedAt: Date
+    public let note: String?
+
+    public init(eventID: UUID, blockID: String, taskText: String, status: TapStatus, tappedAt: Date, note: String?) {
+        self.eventID = eventID
+        self.blockID = blockID
+        self.taskText = taskText
+        self.status = status
+        self.tappedAt = tappedAt
+        self.note = note
+    }
+
+    private enum CodingKeys: String, CodingKey { case eventID, blockID, taskText, status, tappedAt, note }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eventID = try c.decode(UUID.self, forKey: .eventID)
+        blockID = try c.decode(String.self, forKey: .blockID)
+        taskText = try c.decode(String.self, forKey: .taskText)
+        status = try c.decode(TapStatus.self, forKey: .status)
+        let text = try c.decode(String.self, forKey: .tappedAt)
+        let plain = ISO8601DateFormatter()
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = plain.date(from: text) ?? fractional.date(from: text) else {
+            throw DecodingError.dataCorruptedError(forKey: .tappedAt, in: c, debugDescription: "not an ISO 8601 date")
+        }
+        tappedAt = date
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(eventID, forKey: .eventID)
+        try c.encode(blockID, forKey: .blockID)
+        try c.encode(taskText, forKey: .taskText)
+        try c.encode(status, forKey: .status)
+        try c.encode(ISO8601DateFormatter().string(from: tappedAt), forKey: .tappedAt)
+        try c.encodeIfPresent(note, forKey: .note)
+    }
+}
+
+public protocol BlockEventSender: Sendable {
+    func send(_ event: BlockEvent) async throws
+}
+
+public protocol BlockEventStore: Sendable {
+    func load() throws -> [BlockEvent]
+    func save(_ events: [BlockEvent]) throws
 }

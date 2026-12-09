@@ -256,3 +256,63 @@ actor PausedVariablesTransport: VariablesTransport {
 
     func completeNext() { pending.removeFirst().resume(returning: 204) }
 }
+
+/// Records every attempt, including failures; answers come from the script in order.
+final class FakeBlockEventSender: BlockEventSender, @unchecked Sendable {
+    private struct State {
+        var script: [Result<Void, Error>]
+        var sentEvents: [BlockEvent] = []
+    }
+    private let state: OSAllocatedUnfairLock<State>
+    init(script: [Result<Void, Error>] = []) {
+        state = OSAllocatedUnfairLock(initialState: State(script: script))
+    }
+    var sentEvents: [BlockEvent] { state.withLock { $0.sentEvents } }
+    func enqueue(_ results: Result<Void, Error>...) { state.withLock { $0.script.append(contentsOf: results) } }
+    func reset() { state.withLock { $0.sentEvents = [] } }
+    func send(_ event: BlockEvent) async throws {
+        let result: Result<Void, Error> = state.withLock {
+            $0.sentEvents.append(event)
+            return $0.script.isEmpty ? .failure(FakeError.scriptExhausted) : $0.script.removeFirst()
+        }
+        try result.get()
+    }
+}
+
+/// An in-memory queue, with calls recorded even when a configured error is thrown.
+final class FakeBlockEventStore: BlockEventStore, @unchecked Sendable {
+    enum Call: Equatable { case load, save([BlockEvent]) }
+    private struct State {
+        var events: [BlockEvent]
+        var calls: [Call] = []
+        var loadError: Error?
+        var saveError: Error?
+    }
+    private let state: OSAllocatedUnfairLock<State>
+    init(events: [BlockEvent] = []) { state = OSAllocatedUnfairLock(initialState: State(events: events)) }
+    var calls: [Call] { state.withLock { $0.calls } }
+    var stored: [BlockEvent] { state.withLock { $0.events } }
+    var loadError: Error? {
+        get { state.withLock { $0.loadError } }
+        set { state.withLock { $0.loadError = newValue } }
+    }
+    var saveError: Error? {
+        get { state.withLock { $0.saveError } }
+        set { state.withLock { $0.saveError = newValue } }
+    }
+    func reset() { state.withLock { $0.calls = [] } }
+    func load() throws -> [BlockEvent] {
+        try state.withLock {
+            $0.calls.append(.load)
+            if let error = $0.loadError { throw error }
+            return $0.events
+        }
+    }
+    func save(_ events: [BlockEvent]) throws {
+        try state.withLock {
+            $0.calls.append(.save(events))
+            if let error = $0.saveError { throw error }
+            $0.events = events
+        }
+    }
+}
