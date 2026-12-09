@@ -63,3 +63,29 @@ _Avoid_: upcoming task
 **Nothing left**:
 The moment when the feed has no current or future block. It replaces both "Done for today" and "No plan today".
 _Avoid_: done for today, no plan today
+
+### Writing back from the phone
+
+**Block button**:
+One of Done, Failed or Skipped on the Live Activity's current work block. Failed also opens the what-happened note.
+_Avoid_: action, tab, intent
+
+**Block event**:
+One tap on a block button, recorded with its own id, the block as the tap saw it (id and task text), the status, the tap time and an optional what-happened note.
+_Avoid_: log, tap log, message
+
+**Event queue**:
+The phone's first-in-first-out list of block events not yet accepted by the vault. It sends one at a time and survives the app being closed.
+_Avoid_: outbox, backlog
+
+**What-happened note**:
+Free text you write about a block after tapping Failed. An empty note only marks the block; a non-empty one also asks for a replan.
+_Avoid_: reflection (that is the end-of-block "How did it go?" flow), comment
+
+**Replan**:
+A change to the blocks of today's plan that have not started yet, made from a what-happened note. It never touches a block that has started or its status.
+_Avoid_: reschedule, re-plan, edit
+
+**Plan change**:
+One line of what a replan did to a block: new, moved, shrunk or removed, with the block before and after.
+_Avoid_: diff, edit
