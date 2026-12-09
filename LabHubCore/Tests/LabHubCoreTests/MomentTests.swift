@@ -313,7 +313,7 @@ struct MomentStaleFeedTests {
     @Test("a stale feed with no blocks at all can't refresh")
     func staleEmptyFeed() throws {
         let data = try Fixture.mutated("feed-2026-11-20") { json in
-            json["days"] = [[String: Any]]()
+            json["plans"] = [[String: Any]]()
             json["generated_at"] = "2026-11-18T06:00:00-05:00"
         }
         #expect(try Moment.resolve(feedData: data, at: ny("2026-11-20 10:00")) == .cantRefresh)

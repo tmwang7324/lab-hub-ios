@@ -23,7 +23,7 @@ def feed_with(block_overrides: dict) -> dict:
     block.update(block_overrides)
     return {
         "version": 1, "generated_at": "x", "today": "2026-11-20", "source_commit": "abcdef1",
-        "days": [{"date": "2026-11-20", "p1": "Secret", "p2": None, "window": "9am-5pm secret",
+        "plans": [{"date": "2026-11-20", "p1": "Secret", "p2": None, "window": "9am-5pm secret",
                   "note_path": "Plans/secret.md", "parking_lot_count": 0, "non_negotiables": [],
                   "blocks": [block]}],
         "warnings": [],
@@ -32,7 +32,7 @@ def feed_with(block_overrides: dict) -> dict:
 
 class PrivateField(unittest.TestCase):
     def test_private_true_is_kept_and_text_still_replaced(self):
-        block = sanitize_feed.sanitize(feed_with({"private": True}))["days"][0]["blocks"][0]
+        block = sanitize_feed.sanitize(feed_with({"private": True}))["plans"][0]["blocks"][0]
         self.assertIs(block["private"], True)
         self.assertEqual(block["task"], "Task 1")
         self.assertEqual(block["done_test"], "Done test 1")
@@ -40,11 +40,11 @@ class PrivateField(unittest.TestCase):
         self.assertNotIn("secret", repr(block).lower())
 
     def test_private_false_is_kept(self):
-        block = sanitize_feed.sanitize(feed_with({"private": False}))["days"][0]["blocks"][0]
+        block = sanitize_feed.sanitize(feed_with({"private": False}))["plans"][0]["blocks"][0]
         self.assertIs(block["private"], False)
 
     def test_a_feed_without_private_still_sanitizes(self):
-        block = sanitize_feed.sanitize(feed_with({}))["days"][0]["blocks"][0]
+        block = sanitize_feed.sanitize(feed_with({}))["plans"][0]["blocks"][0]
         self.assertNotIn("private", block)
 
     def test_a_non_bool_private_stops_the_script(self):

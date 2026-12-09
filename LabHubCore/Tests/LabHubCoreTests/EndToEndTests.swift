@@ -176,7 +176,7 @@ struct CommandLineEndToEndTests {
         let result = try CLI.run([file.path, "--at", "2026-11-20T10:00:00-05:00"])
 
         #expect(result.status == 1)
-        #expect(result.stderr.contains("days[1].blocks[0].kind"))
+        #expect(result.stderr.contains("plans[1].blocks[0].kind"))
     }
 
     @Test("a file that does not exist exits 1 and says so")
@@ -221,7 +221,7 @@ private struct Oracle {
         let json = try #require(JSONSerialization.jsonObject(with: Fixture.data(fixture)) as? [String: Any])
         let parse = ISO8601DateFormatter()
         generatedAt = try #require(parse.date(from: json["generated_at"] as! String))
-        rows = (json["days"] as! [[String: Any]]).flatMap { day in
+        rows = (json["plans"] as! [[String: Any]]).flatMap { day in
             (day["blocks"] as! [[String: Any]]).map { block in
                 Row(id: "\(day["date"] as! String)#\(block["row"] as! Int)",
                     start: parse.date(from: block["start"] as! String)!,

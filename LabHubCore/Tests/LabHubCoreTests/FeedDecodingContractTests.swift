@@ -66,9 +66,9 @@ struct FeedDecodingContractTests {
         #expect(throws: (any Error).self) { try Feed.decode(Data()) }
     }
 
-    @Test("a feed missing its `days` throws")
+    @Test("a feed missing its `plans` throws")
     func missingDays() throws {
-        let data = try Fixture.mutated("feed-2026-11-20") { $0["days"] = nil }
+        let data = try Fixture.mutated("feed-2026-11-20") { $0["plans"] = nil }
         #expect(throws: (any Error).self) { try Feed.decode(data) }
     }
 
@@ -106,18 +106,18 @@ struct FeedDecodingContractTests {
 
     // MARK: empty shapes
 
-    @Test("a feed with no days decodes to no plans")
+    @Test("a feed with no plans decodes to no plans")
     func noDays() throws {
-        let data = try Fixture.mutated("feed-2026-11-20") { $0["days"] = [[String: Any]]() }
+        let data = try Fixture.mutated("feed-2026-11-20") { $0["plans"] = [[String: Any]]() }
         #expect(try Feed.decode(data).plans.isEmpty)
     }
 
     @Test("a plan with no blocks decodes to an empty plan")
     func planWithNoBlocks() throws {
         let data = try Fixture.mutated("feed-2026-11-20") { json in
-            var days = json["days"] as! [[String: Any]]
+            var days = json["plans"] as! [[String: Any]]
             days[days.count - 1]["blocks"] = [[String: Any]]()
-            json["days"] = days
+            json["plans"] = days
         }
         let today = try #require(Feed.decode(data).plans.last)
         #expect(today.date == "2026-11-20")

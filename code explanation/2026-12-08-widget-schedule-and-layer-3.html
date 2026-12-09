@@ -1,0 +1,537 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lab Hub: the widget schedule and Layer 3</title><style>
+:root{--bg:#fff;--fg:#1d1d1f;--dim:#666;--box:#f4f5f7;--line:#d9dbe0;--accent:#2563eb;--ok:#15803d;--no:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#111316;--fg:#e8e8ea;--dim:#a0a3ab;--box:#1b1e23;--line:#333740;--accent:#7aa7ff;--ok:#5fd08a;--no:#ff8a80}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:820px;padding:20px 16px 80px;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,system-ui,sans-serif}
+a{color:var(--accent)}h1{line-height:1.25}h2{margin-top:2.4em;border-bottom:1px solid var(--line);padding-bottom:4px}
+pre{white-space:pre;overflow-x:auto;background:var(--box);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12.5px;line-height:1.5;margin:0 0 12px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.92em}.src{font:12px ui-monospace,Menlo,monospace;margin:14px 0 4px}
+.note,.key{border-left:4px solid var(--accent);background:var(--box);padding:8px 12px;border-radius:0 8px 8px 0;margin:12px 0}.key{border-color:var(--ok)}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0}.flow div{border:1px solid var(--line);background:var(--box);border-radius:8px;padding:8px 10px;font-size:14px}.flow span{color:var(--dim)}
+.tl{display:flex;margin:16px 0 4px;overflow-x:auto}.tl div{min-width:78px;flex:1;border-left:3px solid var(--accent);padding:4px 6px;font-size:12px;background:var(--box)}.tl b{display:block}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.demo{border:1px solid var(--line);border-radius:12px;padding:14px}.faces{display:flex;gap:12px;flex-wrap:wrap}.faces>div{flex:1;min-width:220px}
+.face{background:#16181d;color:#fff;border-radius:14px;padding:10px 14px;min-height:88px;display:flex;flex-direction:column}
+button{font:inherit;padding:6px 12px;margin:4px 4px 4px 0;border-radius:8px;border:1px solid var(--line);background:var(--box);color:var(--fg);cursor:pointer}
+input[type=range]{width:100%}#entries{font-size:13px;padding-left:20px}#entries li.on{font-weight:700;color:var(--accent)}#log{white-space:pre-wrap;min-height:80px}
+.report{white-space:pre-wrap;font-size:13px;background:var(--box);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-wrap:anywhere}
+.q button{display:block;width:100%;text-align:left}.q button.right{border-color:var(--ok);border-width:3px}.q button.wrong{border-color:var(--no);border-width:3px}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;color:var(--dim)}
+</style></head><body>
+<h1>How the lock screen widget changes on time without fetching</h1>
+<p class="tag">Range 6bde5c0..f5b939f, plus uncommitted edits to AppModel.swift and MomentTimelineProvider.swift</p>
+<ol><li><a href="#bg">Background</a></li><li><a href="#map">The whole app: modules, types and flow</a></li><li><a href="#in">Intuition</a></li><li><a href="#demo">Live demo</a></li><li><a href="#walk">Code walkthrough</a></li><li><a href="#rest">The rest of Layer 3</a></li><li><a href="#quiz">Quiz</a></li><li><a href="#review">Code review</a></li></ol>
+
+<h2 id="bg">Background</h2>
+<p>Lab Hub shows your daily plan on the lock screen. The vault turns plan tables into <code>feed.json</code>; the phone downloads it and caches it in a folder that the app and the widget share (the <i>App Group</i>).</p>
+<div class="note"><b>A widget is not a running program.</b> It is nothing like a React component with a timer. iOS wakes it briefly, asks “what should you show, and when?”, saves the answer and shuts it down. iOS then draws the saved answers at their times by itself.</div>
+<div class="flow"><div>Plan table in the vault</div><span>→</span><div>feed.json</div><span>→</span><div>shared cache on the phone</div><span>→</span><div>widget builds a schedule</div><span>→</span><div>iOS plays it</div></div>
+
+<style>
+.layers{display:flex;flex-direction:column;gap:8px;margin:12px 0}.layer{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--box)}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row>.layer{flex:1;min-width:190px}.mid{text-align:center;color:var(--dim);font-size:13px}
+.tree,.tree ul{list-style:none;padding-left:16px;border-left:2px solid var(--line);margin:4px 0}.tree{border:0;padding-left:0}.tree li{margin:3px 0;font-size:14px}
+.steps{padding-left:0;list-style:none}.steps li{border-left:4px solid var(--accent);background:var(--box);padding:8px 12px;margin:0 0 4px;border-radius:0 8px 8px 0}
+.who{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);display:block}
+</style>
+<h2 id="map">The whole app: modules, types and flow</h2>
+
+<h3>Modules: who depends on whom</h3>
+<div class="layers">
+<div class="layer"><b>Vault repo (outside this app, Python on GitHub)</b><br><code>build_feed.py</code> (plans → feed.json), <code>feed_changed_push.py</code>, <code>live_activity_tick.py</code>, <code>apns.py</code></div>
+<div class="mid">⇅ talks to the phone only through GitHub (HTTPS) and Apple push (APNs)</div>
+<div class="row">
+<div class="layer"><b><code>App/</code></b> the app process<br><code>LabHubApp</code>, <code>AppModel</code>, <code>AppDelegate</code>, <code>PushTokenCenter</code>, <code>LiveActivityHost</code>, <code>ActivityKitController</code>, views</div>
+<div class="layer"><b><code>Widget/</code></b> a separate process<br><code>MomentWidget</code>, <code>MomentTimelineProvider</code>, <code>LabHubLiveActivity</code></div>
+</div>
+<div class="mid">↓ both compile in and use ↓</div>
+<div class="layer"><b><code>Shared/</code></b> files built into both targets<br><code>LabHubStores</code> (same cache folder and Keychain item), <code>LabHubActivityAttributes</code>, the three button intents, <code>WhatHappenedRouter</code></div>
+<div class="mid">↓ uses ↓</div>
+<div class="layer"><b><code>LabHubCore</code></b> a Swift package with the rules, tested without a phone<br><code>Feed</code>, <code>Moment</code>, <code>Refresher</code>, <code>WidgetTimeline</code>, <code>LiveActivityPlan</code>, <code>PushTokenRegistrar</code>, stores, logging</div>
+</div>
+<p>Dependencies only point down: <code>LabHubCore</code> never imports the app or the widget. The app and widget don't call each other. They share files and the Keychain, and the app can ask iOS to reload the widget.</p>
+
+<h3>Data types: what contains what, what turns into what</h3>
+<ul class="tree">
+<li><b>Feed</b> — <code>version</code>, <code>generatedAt</code> (decoded from feed.json)
+ <ul><li><b>Plan</b> (many; the JSON key is <code>days</code>) — <code>date</code>
+  <ul><li><b>Block</b> (many) — <code>id</code> = date#row
+   <ul><li><b>Block.Wire</b> — row, start, end, task, priority, doneTest, actualEnd, status?, kind, isPrivate</li>
+   <li><b>Block.Kind</b> — work or break</li>
+   <li><b>Block.Status</b> — planned, done, failed, skipped, missed</li></ul></li></ul></li></ul></li>
+<li>Feed + a time → <b>Moment</b> (one of five)
+ <ul><li>inBlock, inBreak, waiting — carry text, blockID, start, end, isStale</li><li>nothingLeft, cantRefresh — carry nothing</li></ul></li>
+<li>Moment is then reshaped for each screen
+ <ul><li><b>App:</b> RefreshOutcome → ScreenState → MomentCard
+  <ul><li><b>RefreshOutcome</b> = moment, problem (<b>RefreshProblem</b>), cacheAge, tokenExpiry, liveActivity</li></ul></li>
+ <li><b>Widget:</b> WidgetScheduleEntry (date + moment) → MomentEntry → MomentFace → RectangularMomentView</li>
+ <li><b>Live Activity:</b> LiveActivityContentState (blockID, start, end, kind, phase; <b>no text</b>) → LiveActivityPresentation (text looked up in the cache) → LiveActivityLockScreenView
+  <ul><li><b>LiveActivityOutcome</b> = content, action (started, updated, ended…), showsButtons, phoneState</li>
+  <li><b>LiveActivityPhoneState</b> = running / none / dismissed / unknown, startedAt, swipeReportable</li></ul></li></ul></li>
+<li>Around the feed
+ <ul><li><b>FeedResponse</b> (status, body, etag, tokenExpiry) from the network</li><li><b>CachedFeed</b> (body bytes, fetchedAt, etag) on disk</li><li><b>RefreshTrigger</b> — why a refresh ran; only clockTick skips the fetch</li></ul></li>
+<li>Around pushes
+ <ul><li><b>PushVariable</b> — the five GitHub variable names</li><li><b>PushEnvironment</b> — sandbox or production</li><li><b>RegistrationResult</b> — created, updated, unchanged, failed</li></ul></li>
+</ul>
+<div class="note"><b>Swift:</b> <code>struct</code> and <code>enum</code> values are copied, not shared. <code>class</code> (as in <code>AppModel</code>) is shared by reference, like a Java object. An <code>actor</code> is a class that lets only one caller touch its state at a time.</div>
+
+<h3>Protocols: the swappable edges</h3>
+<p>A protocol is a Java interface. Core logic sees only the left column, so tests pass in fakes.</p>
+<table><tr><th>Protocol</th><th>Real implementation</th><th>Talks to</th></tr>
+<tr><td>FeedTransport</td><td>URLSessionFeedTransport</td><td>GitHub, the feed file</td></tr>
+<tr><td>FeedStore</td><td>AppGroupFeedCache</td><td>the shared cache file</td></tr>
+<tr><td>TokenStore</td><td>KeychainTokenStore</td><td>the Keychain</td></tr>
+<tr><td>LiveActivityController</td><td>ActivityKitController (in App/)</td><td>iOS Live Activities</td></tr>
+<tr><td>VariablesTransport</td><td>URLSessionVariablesTransport</td><td>GitHub repo variables</td></tr>
+<tr><td>RegisteredValueStore</td><td>UserDefaultsRegisteredValueStore (in App/)</td><td>what was last written</td></tr>
+<tr><td>LogSink</td><td>OSLogSink, StderrSink</td><td>Console</td></tr></table>
+
+<h3>End to end: from editing a plan to the lock screen</h3>
+<ol class="steps">
+<li><span class="who">You, vault</span>Edit a plan table. Obsidian's git backup pushes it.</li>
+<li><span class="who">GitHub Action</span><b>Build feed</b> runs <code>build_feed.py</code>, publishes <code>feed.json</code> to the <code>feed</code> branch, then sends a feed-changed push with no plan text.</li>
+<li><span class="who">App</span><code>AppDelegate</code> receives it → <code>FeedChangedPush.trigger</code> → <code>AppModel.refresh</code>. Opening or pulling to refresh enters here too.</li>
+<li><span class="who">Core</span><code>Refresher.refresh</code>: load the cache → fetch with its ETag → on a readable 200 save it (a 304 or any failure keeps the old one) → <code>Moment.resolve</code> → ask <code>LiveActivityPlanner</code>.</li>
+<li><span class="who">App</span>Update the screen, reload the widget, and let the planner start, update or end the Live Activity through <code>ActivityKitController</code>.</li>
+<li><span class="who">Widget</span><code>getTimeline</code> runs its own <code>Refresher</code> (no planner) → <code>WidgetTimeline.entries</code> → iOS plays the entries.</li>
+<li><span class="who">App → GitHub</span><code>PushTokenCenter</code> → <code>PushTokenRegistrar</code> writes the tokens and phone state to the vault's variables.</li>
+<li><span class="who">GitHub Action</span>Every 20 minutes (7 AM to 1 AM) <code>live_activity_tick.py</code> reads those variables and the feed, and pushes a new content state through Apple <b>straight to the Live Activity</b>. The app doesn't need to be open.</li>
+<li><span class="who">Widget extension</span><code>LabHubLiveActivity</code> draws it, looking up the block's text in the shared cache, so plan text never travels in a push.</li>
+</ol>
+<div class="key"><b>Two loops.</b> Steps 1–6 bring the plan down to the phone. Steps 7–9 send tokens up so GitHub can keep the Live Activity moving. The widget is only fed by the first loop.</div>
+<h2 id="in">Intuition</h2>
+<p>The plan already says when everything happens. So the widget answers <b>every future moment in one go</b>. What you see can only change at a handful of instants: a block starts, a block ends, or the feed gets too old (26 hours).</p>
+<p>Toy plan, feed built at 5:00 PM, schedule built at 5:00 PM:</p>
+<table><tr><th>Block</th><th>Time</th></tr><tr><td>Practice exercises</td><td>5:30–6:30</td></tr><tr><td>Write the report</td><td>6:30–7:30</td></tr><tr><td>Dinner (break)</td><td>8:30–9:00</td></tr></table>
+<p>The schedule it hands iOS:</p>
+<div class="tl"><div><b>5:00</b>Next: Practice</div><div><b>5:30</b>Work: Practice</div><div><b>6:30</b>Work: Report</div><div><b>7:30</b>Next: Dinner</div><div><b>8:30</b>Break: Dinner</div><div><b>9:00</b>Nothing left</div><div><b>+26 h</b>Can't refresh</div></div>
+<div class="key"><b>So “covers every block change” means:</b> every start and end <i>that was in the feed when the schedule was built</i>. It cannot know about a block you add afterwards. For that it needs a new schedule.</div>
+<table><tr><th>What gets a new schedule</th><th>How reliable</th></tr>
+<tr><td>You open or refresh the app (it now calls reload)</td><td>Reliable</td></tr>
+<tr><td>A feed-changed push wakes the app, which calls reload</td><td>Usually. iOS may delay it, and never delivers it to a force-quit app</td></tr>
+<tr><td>The widget's own “ask me again after N minutes”</td><td>A request only. iOS decides, within a daily budget</td></tr></table>
+
+<h2 id="demo">Live demo</h2>
+<p>An illustration written in JavaScript, not the real code. Drag time, then press <b>Edit the plan</b> and compare the two faces. Turn the fix off to see the bug you hit.</p>
+<div class="demo">
+<div>Time: <b id="now"></b></div><input id="slider" type="range" min="1020" max="2700" step="15" value="1020" oninput="setTime(this.value)">
+<div><button onclick="editPlan()">Edit the plan</button><button onclick="openApp()">Open the app</button><button onclick="iosAsks()">iOS asks the widget</button><button onclick="reset()">Reset</button></div>
+<label><input id="fix" type="checkbox" checked> App reloads the widget after fetching (the fix)</label>
+<div class="faces"><div><p>Widget (plays its saved schedule)</p><div class="face" id="widget"></div></div><div><p>App screen (resolves from the cache now)</p><div class="face" id="truth"></div></div></div>
+<p>The widget's saved entries:</p><ul id="entries"></ul><pre id="log"></pre>
+</div>
+
+<h2 id="walk">Code walkthrough</h2>
+<h3>1. Collect the instants when the screen could change</h3>
+<div class="src"><a href="../LabHubCore/Sources/LabHubCore/WidgetTimeline.swift">LabHubCore/Sources/LabHubCore/WidgetTimeline.swift:54-61</a></div><pre><code>  54  var instants: Set&lt;Date&gt; = [now]
+  55  for block in feed.plans.flatMap(\.blocks) where block.start &lt; block.end {
+  56      // A block whose end is not after its start can never be current, so it changes nothing.
+  57      if block.start &gt; now { instants.insert(block.start) }
+  58      if block.end &gt; now { instants.insert(block.end) }
+  59  }
+  60  let staleInstant = feed.generatedAt.addingTimeInterval(Feed.staleAfter + 1)
+  61  if staleInstant &gt; now { instants.insert(staleInstant) }</code></pre>
+<p>Start with “now”, add each future start and end, then the instant the feed turns stale.</p>
+<div class="note"><b>Swift:</b> <code>flatMap(\.blocks)</code> is <code>plans.flatMap(p =&gt; p.blocks)</code>; <code>\.blocks</code> is a <i>key path</i>, a shorthand for “read this property”. <code>for … where</code> is a loop with a built-in filter. <code>Set&lt;Date&gt;</code> removes duplicates, so back-to-back blocks share one entry.</div>
+<h3>2. Ask “what would the screen say then?” for each instant</h3>
+<div class="src"><a href="../LabHubCore/Sources/LabHubCore/WidgetTimeline.swift">LabHubCore/Sources/LabHubCore/WidgetTimeline.swift:63-68</a></div><pre><code>  63  // Only the entry at `now` logs what Moment.resolve decided; the rest would repeat the same lines.
+  64  let quiet = LabHubLog(sinks: [])
+  65  let all = instants.sorted().map { instant in
+  66      WidgetScheduleEntry(date: instant,
+  67                          moment: Moment.resolve(feed: feed, at: instant, log: instant == now ? log : quiet))
+  68  }</code></pre>
+<p>This is the whole trick. <code>Moment.resolve</code> takes the time as a parameter instead of reading the clock, so it can be asked about the future. The app and the widget therefore use the same rules.</p>
+<div class="note"><b>Swift:</b> <code>.map { instant in … }</code> is an arrow function passed to <code>map</code>. <code>Date</code> is a value type, so <code>instant == now</code> compares the times themselves, not object identity as <code>==</code> would for two Java objects.</div>
+<h3>3. The rule it applies (your selected lines in Moment.swift)</h3>
+<div class="src"><a href="../LabHubCore/Sources/LabHubCore/Moment.swift">LabHubCore/Sources/LabHubCore/Moment.swift:56-74</a></div><pre><code>  56  if let block = currentBlock(in: blocks, at: instant, instantText: instantText, log: log) {
+  57      log.info(.moment, &quot;resolve at \(instantText): in \(block.kind.rawValue) block \(block.id)\(Self.privateNote(block)) until \(Self.formattedForLog(block.end))&quot;)
+  58      switch block.kind {
+  59      case .work: return .inBlock(text: displayText(for: block), blockID: block.id, start: block.start, end: block.end, isStale: isStale)
+  60      case .break: return .inBreak(text: displayText(for: block), blockID: block.id, start: block.start, end: block.end, isStale: isStale)
+  61      }
+  62  }
+  63  
+  64  if let next = nextBlock(in: blocks, after: instant) {
+  65      log.info(.moment, &quot;resolve at \(instantText): no block is current; waiting for \(next.id)\(Self.privateNote(next)) at \(Self.formattedForLog(next.start))&quot;)
+  66      return .waiting(text: displayText(for: next), blockID: next.id, start: next.start, end: next.end, isStale: isStale)
+  67  }
+  68  
+  69  if isStale {
+  70      log.info(.moment, &quot;resolve at \(instantText): no block is current and none is still to come, and the feed is stale; can&#x27;t refresh&quot;)
+  71      return .cantRefresh
+  72  }
+  73  log.info(.moment, &quot;resolve at \(instantText): no block is current and none is still to come; nothing left&quot;)
+  74  return .nothingLeft</code></pre>
+<p>Current block first, then the next one, then nothing. A block is current from its start up to, but not including, its end, so at 6:30 sharp the new block wins.</p>
+<div class="note"><b>Swift:</b> <code>.inBlock(text:…, end:…)</code> is an enum case that carries data, like a TypeScript discriminated union <code>{kind: 'inBlock', text, end}</code>. <code>switch</code> must handle every case or it won't compile.</div>
+<h3>4. Hand the schedule to iOS</h3>
+<div class="src"><a href="../Widget/Widgets/MomentTimelineProvider.swift">Widget/Widgets/MomentTimelineProvider.swift:38-49</a></div><pre><code>  38  func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline&lt;MomentEntry&gt;) -&gt; Void) {
+  39      Task {
+  40          let now = Date.now
+  41          let environment = WidgetEnvironment.make()
+  42          let outcome = await environment.refresher.refresh(trigger: .widgetTimeline, at: now)
+  43          environment.log.info(.widget, &quot;timeline requested: refresh gave \(outcome.problem == nil ? &quot;no problem&quot; : &quot;a refresh problem&quot;); using the cached feed&quot;)
+  44          var entries = await environment.entries(at: now)
+  45          if entries.isEmpty { entries = [MomentEntry(date: now, moment: .cantRefresh)] }
+  46          let reloadAt = now.addingTimeInterval(Self.refreshInterval)
+  47          completion(Timeline(entries: entries, policy: .after(reloadAt)))
+  48      }
+  49  }</code></pre>
+<p><code>getTimeline</code> fetches, reads the shared cache (even if the fetch failed), builds the entries and returns them with <code>.after(reloadAt)</code>: “you may ask me again after this”. <code>refreshInterval</code> is at <a href="../Widget/Widgets/MomentTimelineProvider.swift">line 19</a>; it is currently 20 minutes. The comment above it still talks about 5 minutes.</p>
+<div class="note"><b>Swift:</b> <code>completion</code> is a callback, from the older style before promises; <code>Task { }</code> starts async work from a synchronous function, like calling an async IIFE. <code>@escaping</code> means the callback is kept and called after the function returns.</div>
+<h3>5. The fix: tell the widget its snapshot is old</h3>
+<div class="src"><a href="../App/AppModel.swift">App/AppModel.swift:65-70</a></div><pre><code>  65  // The widget keeps the schedule it last built until iOS asks again, so after a fetch tell it to
+  66  // rebuild from the feed just cached. A clock tick fetches nothing, so it has nothing new to show.
+  67  if trigger.fetchesFeed {
+  68      WidgetCenter.shared.reloadAllTimelines()
+  69      log.info(.widget, &quot;asked the widget to reload after a \(trigger.rawValue) refresh&quot;)
+  70  }</code></pre>
+<p>Before this, the app updated its own screen and cache but the widget went on playing the old schedule. A clock tick is excluded because it fetches nothing.</p>
+
+<h2 id="rest">The rest of Layer 3, briefly</h2>
+<h3>Push tokens (#19)</h3>
+<p>The vault needs the phone's push tokens to send to it. The app writes them to GitHub repo variables, skipping values it already wrote.</p>
+<div class="src"><a href="../LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift">LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift:190-219</a></div><pre><code> 190  public func register(_ variable: PushVariable, value: String) async -&gt; RegistrationResult {
+ 191      let name = variable.rawValue
+ 192      let digest = Self.digest(value)
+ 193      if digests[name] == digest || inFlight[name] == digest {
+ 194          log.debug(.push, &quot;variable \(name): unchanged, not sent&quot;)
+ 195          return .unchanged
+ 196      }
+ 197      inFlight[name] = digest
+ 198      defer { inFlight[name] = nil }
+ 199  
+ 200      var result = RegistrationResult.updated
+ 201      do {
+ 202          var status = try await transport.send(.update, name: name, value: value)
+ 203          if status == 404 {
+ 204              status = try await transport.send(.create, name: name, value: value)
+ 205              result = .created
+ 206          }
+ 207          guard (200..&lt;300).contains(status) else {
+ 208              log.warning(.push, &quot;variable \(name): GitHub answered \(status); will try again next time&quot;)
+ 209              return .failed(.status(status))
+ 210          }
+ 211      } catch {
+ 212          log.warning(.push, &quot;variable \(name): network failure; will try again next time&quot;)
+ 213          return .failed(.network)
+ 214      }
+ 215      digests[name] = digest
+ 216      memory.save(digests)
+ 217      log.info(.push, &quot;variable \(name): \(result == .created ? &quot;created&quot; : &quot;updated&quot;)&quot;)
+ 218      return result
+ 219  }</code></pre>
+<h3>Live Activity (#22)</h3>
+<p>The large lock screen card. Unlike the widget, it changes only when someone pushes new content: the app, or the vault's 20-minute tick. The app records when each one started so the vault can restart it before iOS's 8-hour limit.</p>
+<div class="src"><a href="../App/LiveActivity/ActivityKitController.swift">App/LiveActivity/ActivityKitController.swift:113-120</a></div><pre><code> 113  if startDates()[id] == nil {
+ 114      // An activity this controller did not start (the vault&#x27;s push-to-start made it) has no recorded
+ 115      // start. Record the earlier of now and its block start, once, and persist it: it is the single
+ 116      // source of `started_at` for the vault, and it survives a relaunch.
+ 117      let blockStart = Activity.activities.first(where: { $0.id == id })?.content.state.start
+ 118      saveStartDate(LiveActivityPlan.conservativeStart(firstSeen: Date(), blockStart: blockStart), for: id)
+ 119      log.info(.activity, &quot;no recorded start for a running activity: recorded the earlier of now and its block start&quot;)
+ 120  }</code></pre>
+<p>Done and Failed only write a log line for now:</p>
+<div class="src"><a href="../Shared/Intents/LiveActivityIntents.swift">Shared/Intents/LiveActivityIntents.swift:21-24</a></div><pre><code>  21  func perform() async throws -&gt; some IntentResult {
+  22      LabHubLog.shared.info(.activity, &quot;button Done pressed for \(blockID)&quot;)
+  23      return .result()
+  24  }</code></pre>
+<p><b>Not covered here:</b> the SwiftUI view layouts, the ActivityKit token watchers, the “What happened?” sheet, the Keychain and network code.</p>
+<h2 id="quiz">Quiz</h2><div class="q"><p><b>1.</b> The phone is in airplane mode. A schedule was built at 5:00 PM and a block starts at 9:00 PM. What does the widget show at 9:00?</p><button onclick="answer(this,false)">The old block, until it can fetch</button><button onclick="answer(this,true)">The 9:00 block</button><button onclick="answer(this,false)">Can't refresh</button><div class="note" hidden>The 9:00 start was already an entry in the schedule, with its Moment worked out in advance. No network is needed.</div></div><div class="q"><p><b>2.</b> You add a block to the plan after the schedule was built, and no push arrives. When can the widget show it?</p><button onclick="answer(this,false)">At the block's start time</button><button onclick="answer(this,true)">Only after the widget gets a new schedule: iOS asks, or the app tells it to reload</button><button onclick="answer(this,false)">Never until the app is reinstalled</button><div class="note" hidden>The schedule is a snapshot of the feed at build time. A block that didn't exist then has no entry.</div></div><div class="q"><p><b>3.</b> In Swift, <code>guard let feedData else { return … }</code> does what when <code>feedData</code> is nil?</p><button onclick="answer(this,false)">Crashes</button><button onclick="answer(this,true)">Runs the else branch, which must leave the function</button><button onclick="answer(this,false)">Continues with an empty Data</button><div class="note" hidden><code>guard</code> is an early return the compiler enforces. After it, <code>feedData</code> is a non-optional.</div></div><div class="q"><p><b>4.</b> <code>var instants: Set&lt;Date&gt;</code>. One block ends at 6:30 and the next starts at 6:30. How many entries at 6:30?</p><button onclick="answer(this,true)">One</button><button onclick="answer(this,false)">Two</button><button onclick="answer(this,false)">None</button><div class="note" hidden>A Set keeps each value once, as in Python or TypeScript. The one entry's Moment is the new block.</div></div><div class="q"><p><b>5.</b> <code>PushTokenRegistrar</code> is an <code>actor</code>. Why can S10's race still happen?</p><button onclick="answer(this,false)">Actors don't protect their properties</button><button onclick="answer(this,true)">Another call can run while one is suspended at an <code>await</code></button><button onclick="answer(this,false)">Actors run every call on a new thread at once</button><div class="note" hidden>An actor prevents simultaneous access, not interleaving across awaits.</div></div><h2 id="review">Code review</h2><p>Two separate reviews of <code>6bde5c0...55589bb</code>. Line numbers in the reports are from that commit.</p><h3>Standards</h3><p><b>10 findings: S1 fixed, S2–S10 deferred for your review by hand.</b> The suggestions below are mine, not the reviewer's.</p><table><tr><th>Finding</th><th>Suggestion</th></tr><tr><td><a href="#S2">S2</a> A Release build would register the wrong push server</td><td>Leave until you want TestFlight; fix then. Running with ⌘R (Debug) is correct today.</td></tr><tr><td><a href="#S3">S3</a> Copied tokens go to every device you own</td><td>Fix with an expiry; decide about local-only, since it breaks pasting on the Mac.</td></tr><tr><td><a href="#S4">S4</a> The clock formatter exists twice</td><td>Fix. A few lines, no behaviour change.</td></tr><tr><td><a href="#S5">S5</a> The Live Activity reads the cache silently, with a copied format</td><td>Fix. This is the one most likely to waste your time during the phone checks.</td></tr><tr><td><a href="#S6">S6</a> Header comments describe the code before it was wired</td><td>Fix. Misleading comments cost you when reviewing by hand.</td></tr><tr><td><a href="#S7">S7</a> Saved start times are never cleaned up</td><td>Fix if convenient: prune on launch. Harmless today.</td></tr><tr><td><a href="#S8">S8</a> The footer retypes the <code>gh</code> command</td><td>Fix or leave; cosmetic.</td></tr><tr><td><a href="#S9">S9</a> The same messages are worded differently in different places</td><td>Your call: it's a wording decision, not a bug.</td></tr><tr><td><a href="#S10">S10</a> Two writes of one variable can overlap; test fakes are in an unusual place</td><td>Fix part (a): small and a real race. Part (b), moving the fakes, is tidiness.</td></tr></table><p><b>S1</b> <span class="tag">fixed in 6fc838f</span> There were two sources for an activity's start time; now the saved one wins.</p><h4 id="S2">S2. A Release build would register the wrong push server <span class="tag">deferred</span></h4><p>Apple has two push servers, sandbox and production. The app picks the name with a compile-time flag, but the signing file (<code>project.yml:57</code>) always says <code>development</code>, which means sandbox. Run a Release build from Xcode and the vault would push to production with a sandbox token, so nothing arrives. <code>#if DEBUG</code> is like a build-time <code>process.env.NODE_ENV</code> check: the other branch isn't even compiled.</p><div class="src"><a href="../App/Push/PushTokenCenter.swift">App/Push/PushTokenCenter.swift:46-53</a></div><pre><code>  46  /// A debug build runs against Apple&#x27;s sandbox APNs; a distribution build against production.
+  47  static var environment: PushEnvironment {
+  48      #if DEBUG
+  49      .sandbox
+  50      #else
+  51      .production
+  52      #endif
+  53  }</code></pre><div class="note"><b>Suggestion:</b> Leave until you want TestFlight; fix then. Running with ⌘R (Debug) is correct today.</div><h4 id="S3">S3. Copied tokens go to every device you own <span class="tag">deferred</span></h4><p><code>UIPasteboard.general</code> is the system clipboard. Other apps can read it and Universal Clipboard syncs it to your Mac. The push-to-start and update tokens are credentials. The fix is to mark the copy local-only with an expiry. Note that local-only would stop the “copy on phone, paste in Mac terminal” route that the manual path relies on.</p><div class="src"><a href="../App/Config/PushTokensSection.swift">App/Config/PushTokensSection.swift:28-32</a></div><pre><code>  28  HStack {
+  29      Button(&quot;Copy&quot;) { UIPasteboard.general.string = row.value }
+  30          .disabled(row.value == nil)
+  31      Button(&quot;Copy command&quot;) { UIPasteboard.general.string = row.variable.ghCommand(value: row.value) }
+  32  }</code></pre><div class="note"><b>Suggestion:</b> Fix with an expiry; decide about local-only, since it breaks pasting on the Mac.</div><h4 id="S4">S4. The clock formatter exists twice <span class="tag">deferred</span></h4><p>The widget has its own copy of <code>LiveActivityPlan.clock</code> (<code>LiveActivityPlan.swift:185-192</code>) because the original is <i>internal</i>: visible only inside its own package, like Java package-private. Making it <code>public</code> removes the copy.</p><div class="src"><a href="../Widget/LiveActivity/LiveActivityPresentation.swift">Widget/LiveActivity/LiveActivityPresentation.swift:70-78</a></div><pre><code>  70  /// `h:mm AM`, spelled out like LabHubCore&#x27;s fallback text so the two read the same.
+  71  static func clock(_ date: Date, in zone: TimeZone) -&gt; String {
+  72      var calendar = Calendar(identifier: .gregorian)
+  73      calendar.timeZone = zone
+  74      let parts = calendar.dateComponents([.hour, .minute], from: date)
+  75      let hour = parts.hour ?? 0
+  76      let hour12 = hour % 12 == 0 ? 12 : hour % 12
+  77      return &quot;\(hour12):\(String(format: &quot;%02d&quot;, parts.minute ?? 0)) \(hour &lt; 12 ? &quot;AM&quot; : &quot;PM&quot;)&quot;
+  78  }</code></pre><div class="note"><b>Suggestion:</b> Fix. A few lines, no behaviour change.</div><h4 id="S5">S5. The Live Activity reads the cache silently, with a copied format <span class="tag">deferred</span></h4><p><code>try?</code> turns any error into <code>nil</code> and discards the reason, like <code>try { } catch { return undefined }</code>. A missing App Group, a missing file and a corrupt file all look the same, with nothing in the log. It also re-declares part of the cache file's shape, so changing the format breaks it without a compile error.</p><div class="src"><a href="../Widget/LiveActivity/LiveActivityPresentation.swift">Widget/LiveActivity/LiveActivityPresentation.swift:101-112</a></div><pre><code> 101  enum LiveActivityCacheReader {
+ 102      private struct Stored: Decodable { var body: Data }
+ 103  
+ 104      static func cachedFeed(config: [String: String] = LabHubStores.configValues()) -&gt; Data? {
+ 105          guard let group = config[AppConfig.Key.appGroup.rawValue],
+ 106                let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+ 107              return nil
+ 108          }
+ 109          let url = directory.appendingPathComponent(AppGroupFeedCache.fileName)
+ 110          guard let data = try? Data(contentsOf: url) else { return nil }
+ 111          return (try? JSONDecoder().decode(Stored.self, from: data))?.body
+ 112      }</code></pre><div class="note"><b>Suggestion:</b> Fix. This is the one most likely to waste your time during the phone checks.</div><h4 id="S6">S6. Header comments describe the code before it was wired <span class="tag">deferred</span></h4><p><code>LiveActivityHost</code> and <code>PushTokenCenter</code> still say things “should” be connected that already are, and one names a method that was removed.</p><div class="src"><a href="../App/LiveActivity/LiveActivityHost.swift">App/LiveActivity/LiveActivityHost.swift:1-9</a></div><pre><code>   1  // The app side of the Live Activity (ticket #22): carries out start, update and end through ActivityKit,
+   2  // and reports what #19&#x27;s `PushTokenRegistrar` needs.
+   3  //
+   4  // WIRING. `AppModel` calls `didRefresh` after every refresh. The planner (LabHubCore) decides what to do,
+   5  // so `AppModel` should build its `Refresher` with `liveActivity: LiveActivityHost.planner`; then
+   6  // `outcome.liveActivity` is set and `didRefresh` only forwards the phone state. If it isn&#x27;t wired,
+   7  // `didRefresh` plans by itself with the same planner (the kind of a waiting block is then assumed work,
+   8  // which only changes the content state&#x27;s `kind`; buttons need phase `block`, so they are unaffected).
+   9  //</code></pre><div class="note"><b>Suggestion:</b> Fix. Misleading comments cost you when reviewing by hand.</div><h4 id="S7">S7. Saved start times are never cleaned up <span class="tag">deferred</span></h4><p>Each activity's start time is stored in <code>UserDefaults</code> (think <code>localStorage</code>). It is removed only if the app sees the activity end. One that ends while the app is closed stays forever. The entries are tiny.</p><div class="src"><a href="../App/LiveActivity/ActivityKitController.swift">App/LiveActivity/ActivityKitController.swift:212-222</a></div><pre><code> 212  private func saveStartDate(_ date: Date, for id: String) {
+ 213      var all = startDates()
+ 214      all[id] = date
+ 215      defaults.set(all, forKey: Self.startDatesKey)
+ 216  }
+ 217  
+ 218  private func forgetStartDate(for id: String) {
+ 219      var all = startDates()
+ 220      all[id] = nil
+ 221      defaults.set(all, forKey: Self.startDatesKey)
+ 222  }</code></pre><div class="note"><b>Suggestion:</b> Fix if convenient: prune on launch. Harmless today.</div><h4 id="S8">S8. The footer retypes the <code>gh</code> command <span class="tag">deferred</span></h4><p><code>PushVariable.ghCommand(value:)</code> already builds this command. The footer text writes it out again, so the two can drift.</p><div class="src"><a href="../App/Config/PushTokensSection.swift">App/Config/PushTokensSection.swift:39-41</a></div><pre><code>  39  } footer: {
+  40      Text(&quot;The app writes these to the vault repo&#x27;s variables itself. To set one by hand, paste the copied command into a terminal: gh variable set NAME --repo \(VariablesRequest.repository) --body &#x27;value&#x27;&quot;)
+  41  }</code></pre><div class="src"><a href="../LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift">LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift:30-33</a></div><pre><code>  30  public func ghCommand(value: String?) -&gt; String {
+  31      let body = (value ?? &quot;&lt;value&gt;&quot;).replacingOccurrences(of: &quot;&#x27;&quot;, with: &quot;&#x27;\\&#x27;&#x27;&quot;)
+  32      return &quot;gh variable set \(rawValue) --repo \(VariablesRequest.repository) --body &#x27;\(body)&#x27;&quot;
+  33  }</code></pre><div class="note"><b>Suggestion:</b> Fix or leave; cosmetic.</div><h4 id="S9">S9. The same messages are worded differently in different places <span class="tag">deferred</span></h4><p>The widget says “Nothing left” / “Open Lab Hub”, the app and Live Activity say “Nothing left today”, and the shared constant says “Can't refresh. Open Lab Hub.” The widget has less room, so some difference may be intended.</p><div class="src"><a href="../Widget/Widgets/MomentWidgetViews.swift">Widget/Widgets/MomentWidgetViews.swift:34-38</a></div><pre><code>  34  case .nothingLeft:
+  35      self.init(symbol: &quot;checkmark.circle.fill&quot;, label: &quot;Done&quot;, text: &quot;Nothing left&quot;, start: nil, end: nil, isStale: false, isWaiting: false)
+  36  case .cantRefresh:
+  37      self.init(symbol: &quot;exclamationmark.triangle.fill&quot;, label: &quot;Can&#x27;t refresh&quot;, text: &quot;Open Lab Hub&quot;, start: nil, end: nil, isStale: false, isWaiting: false)
+  38  }</code></pre><div class="note"><b>Suggestion:</b> Your call: it's a wording decision, not a bug.</div><h4 id="S10">S10. Two writes of one variable can overlap; test fakes are in an unusual place <span class="tag">deferred</span></h4><p>An <code>actor</code> runs one call at a time, <i>but</i> at each <code>await</code> another call can slip in, as with two async handlers in JavaScript. A second write with a newer value sets the “in flight” marker, then the first call's <code>defer</code> (like <code>finally</code>) clears it. Two requests can then finish out of order and leave the older value on GitHub.</p><div class="src"><a href="../LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift">LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift:190-199</a></div><pre><code> 190  public func register(_ variable: PushVariable, value: String) async -&gt; RegistrationResult {
+ 191      let name = variable.rawValue
+ 192      let digest = Self.digest(value)
+ 193      if digests[name] == digest || inFlight[name] == digest {
+ 194          log.debug(.push, &quot;variable \(name): unchanged, not sent&quot;)
+ 195          return .unchanged
+ 196      }
+ 197      inFlight[name] = digest
+ 198      defer { inFlight[name] = nil }
+ 199  </code></pre><div class="note"><b>Suggestion:</b> Fix part (a): small and a real race. Part (b), moving the fakes, is tidiness.</div><details><summary>The Standards report as received</summary><div class="report">Standards review of <code>git diff 6bde5c0...HEAD</code> (HEAD = 55589bb). Line numbers are from HEAD.
+
+Sources used: <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>CONTEXT.md</code>, <code>docs/adr/0002</code> to <code>0004</code>, the logging rules in <code>LabHubCore/Sources/LabHubCore/Logging.swift:1-20</code>, the Gotchas in <code>CODEBASE.md</code>, and the Fowler smell baseline. Each smell is a judgement call.
+
+No leaks found in the new code. Logging goes under <code>push</code>, <code>activity</code>, <code>widget</code> and <code>network</code>. No plan text or token value reaches a log. Fixtures and previews use placeholder text only (ADR 0004). I ran <code>cd LabHubCore &amp;&amp; swift test</code>: 357 tests in 52 suites, 1 failing. The failure is the known test <code>LiveActivityPlanTests.swift:651-658</code>.
+
+<b>Summary: 10 findings (0 must-fix, 5 should-fix, 5 nit). The worst is S1: after P7 the Live Activity host&#x27;s start-time fallback is dead code, and the app relaunch resets the reported <code>started_at</code>.</b>
+
+- ID: S1
+  Axis: Standards
+  Severity: should-fix
+  Location: App/LiveActivity/LiveActivityHost.swift:29, App/LiveActivity/LiveActivityHost.swift:49-54, LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:280-285, App/LiveActivity/ActivityKitController.swift:111-118, App/LiveActivity/ActivityKitController.swift:181-184
+  What: P7 now gives the planner a start time for every running activity, so the host fallback <code>state.startedAt == nil</code> never fires. The controller keeps its own persisted start dates (<code>startDates()</code>), but nothing reads them any more. The planner is built without <code>startedAt:</code> (line 29), so its value is the first sighting in the current process. After a relaunch, a long-running activity reports the relaunch time as its start, and the vault&#x27;s 7 h restart moves later. The planner&#x27;s own comment says the app should persist <code>startedAt</code> and pass it back in. This is two sources of truth for one fact, plus dead code.
+  Why: Smell baseline: Duplicated Code and Speculative Generality (dead branch). <code>LiveActivityPlan.swift:247-248</code> states the persistence contract. ADR 0003 (the restart before the 8 h limit) depends on a correct <code>started_at</code>.
+  Fix: Choose one source. Build the planner with the controller&#x27;s persisted start for the running activity, or let the host overwrite <code>phoneState.startedAt</code> with <code>controller.phoneState().startedAt</code> whenever it is known, preferring the persisted date. Then delete the now-unreachable <code>== nil</code> guard, or invert it.
+
+- ID: S2
+  Axis: Standards
+  Severity: should-fix
+  Location: App/Push/PushTokenCenter.swift:46-53, project.yml:57
+  What: The APNs environment is chosen by <code>#if DEBUG</code> (sandbox) versus production. The entitlement is <code>aps-environment: development</code> for every configuration. A Release build installed from Xcode therefore carries a sandbox token but registers <code>APNS_ENV=production</code>, so the vault would push to the wrong APNs host. The APNs key is sandbox-only (project memory).
+  Why: ADR 0002 (the variable pair <code>APNS_DEVICE_TOKEN</code> and <code>APNS_ENV</code> must agree). Best practice: derive the environment from what actually signs the build.
+  Fix: Read the environment from one source. Either make <code>project.yml</code> set <code>aps-environment</code> per configuration and keep <code>#if DEBUG</code>, or read the embedded provisioning entitlement at runtime. Add a comment tying the two together.
+
+- ID: S3
+  Axis: Standards
+  Severity: should-fix
+  Location: App/Config/PushTokensSection.swift:29, App/Config/PushTokensSection.swift:31
+  What: Push tokens, the <code>LA_PHONE_STATE</code> JSON and a <code>gh</code> command that embeds them go to <code>UIPasteboard.general</code> with no options. The general pasteboard is readable by other apps and syncs through Universal Clipboard. A device token alone cannot send pushes (ADR 0002), but the push-to-start and update tokens are credentials for pushing to the phone.
+  Why: Security best practice for iOS credentials (CODEBASE.md <code>LA_PUSH_TO_START_TOKEN</code> and <code>LA_UPDATE_TOKEN</code> handling; the code comments call tokens credentials).
+  Fix: Use <code>UIPasteboard.general.setItems([[UTType.plainText.identifier: value]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])</code> in one small helper used by both buttons.
+
+- ID: S4
+  Axis: Standards
+  Severity: should-fix
+  Location: Widget/LiveActivity/LiveActivityPresentation.swift:70-78, LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:174-182
+  What: <code>LiveActivityPresentation.clock(_:in:)</code> is a line-for-line copy of <code>LiveActivityPlan.clock(_:in:)</code>. The comment admits it (&quot;spelled out like LabHubCore&#x27;s fallback text so the two read the same&quot;). The core copy is internal, so the widget could not call it.
+  Why: Smell baseline: Duplicated Code. ADR 0003: one rule lives in <code>LabHubCore</code>.
+  Fix: Make <code>LiveActivityPlan.clock</code> <code>public</code> and call it from the presentation. Delete the copy.
+
+- ID: S5
+  Axis: Standards
+  Severity: should-fix
+  Location: Widget/LiveActivity/LiveActivityPresentation.swift:101-112, Widget/LiveActivity/LiveActivityPresentation.swift:85
+  What: <code>LiveActivityCacheReader.cachedFeed</code> swallows every failure with <code>try?</code> and logs nothing. A missing App Group, a missing file and a corrupt file all come out as <code>nil</code>, which then shows as the fallback text. <code>nextLine</code> uses a silent <code>LabHubLog(sinks: [])</code>. The reader also mirrors the cache file format by hand (<code>Stored</code>), which the comment admits.
+  Why: Orchestration rule: every new piece logs under its category (<code>cache</code>, <code>widget</code>). <code>AppGroupFeedCache</code> already logs a corrupt file as a warning (CODEBASE.md <code>AppGroupFeedCache</code>).
+  Fix: Log under <code>cache</code> or <code>widget</code> for the three failure cases (no group, unreadable, undecodable), with no body. Better, add a small public synchronous loader on <code>AppGroupFeedCache</code> and use it, so the format has one owner.
+
+- ID: S6
+  Axis: Standards
+  Severity: nit
+  Location: App/LiveActivity/LiveActivityHost.swift:1-15, App/Push/PushTokenCenter.swift:4-8, App/LiveActivity/ActivityKitController.swift:4, App/LiveActivity/ActivityKitController.swift:33
+  What: Comments describe the pre-wiring state. <code>LiveActivityHost</code> still says AppModel &quot;should build its Refresher with <code>liveActivity:</code>&quot; and &quot;If it isn&#x27;t wired…&quot;, and has a &quot;FOR #19&quot; block. 55589bb wired it (<code>App/AppModel.swift:35</code>, <code>App/AppModel.swift:64</code>). <code>PushTokenCenter.swift:8</code> names an <code>AppModel.refresh: didRefresh(_:)</code> call that does not exist on this class, and the phone state arrives through <code>AppDelegate.swift:30-32</code>.
+  Why: Smell baseline: Mysterious Name and stale comments. CODEBASE.md is meant to stay current, and comments should match it.
+  Fix: Rewrite the headers to describe the wired flow: <code>AppDelegate</code> is the only consumer of the three streams, and <code>AppModel</code> passes the planner to <code>Refresher</code>.
+
+- ID: S7
+  Axis: Standards
+  Severity: nit
+  Location: App/LiveActivity/ActivityKitController.swift:111-118, App/LiveActivity/ActivityKitController.swift:125-134, App/LiveActivity/ActivityKitController.swift:211-215
+  What: Start dates are removed only when a watcher sees <code>dismissed</code> or <code>ended</code>. An activity that ends while the app is not running leaves its entry in the <code>LiveActivityStartDates</code> dictionary in <code>UserDefaults</code> for good.
+  Why: Best practice: do not let persisted state grow without a cleanup.
+  Fix: In <code>beginObserving</code>, prune the dictionary to ids in <code>Activity.activities</code>.
+
+- ID: S8
+  Axis: Standards
+  Severity: nit
+  Location: App/Config/PushTokensSection.swift:40, LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift:28-33
+  What: The footer hand-writes the <code>gh variable set NAME --repo … --body &#x27;value&#x27;</code> shape that <code>PushVariable.ghCommand</code> already owns.
+  Why: Smell baseline: Duplicated Code. <code>VariablesRequest</code> is already treated as the one owner of the request shape.
+  Fix: Build the footer example from <code>PushVariable.deviceToken.ghCommand(value: nil)</code>.
+
+- ID: S9
+  Axis: Standards
+  Severity: nit
+  Location: Widget/Widgets/MomentWidgetViews.swift:33, Widget/Widgets/MomentWidgetViews.swift:35, App/Views/MomentCard.swift:56, LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:27
+  What: User-facing strings are now hand-written in three places. &quot;Nothing left&quot; and &quot;Open Lab Hub&quot; in the widget differ from <code>LiveActivityPlan.cantRefreshText</code> (&quot;Can&#x27;t refresh. Open Lab Hub.&quot;) and from the Live Activity text &quot;Nothing left today&quot;.
+  Why: Smell baseline: Duplicated Code (the same lock screen wording kept by hand in several places). CONTEXT.md defines the <code>Nothing left</code> and <code>Can&#x27;t refresh</code> Moments once.
+  Fix: Put the lock screen strings for the two Moments in <code>LabHubCore</code> and read them from the app, widget and Live Activity. At minimum, align the widget wording with the Live Activity.
+
+- ID: S10
+  Axis: Standards
+  Severity: nit
+  Location: LabHubCore/Sources/LabHubCore/PushTokenRegistrar.swift:190-199, LabHubCore/Tests/LabHubCoreTests/PushTokenRegistrarTests.swift:13-57
+  What: Two small points. (a) <code>register</code> tracks in-flight writes by digest. A second call with a different value for the same variable passes the check. When the first call finishes, its <code>defer</code> clears the marker that belongs to the second call, so two PATCHes for one variable can run in flight and finish out of order. (b) The test fakes <code>FakeVariablesTransport</code> and <code>FakeRegisteredValueStore</code> live in the test file. <code>CODEBASE.md</code> says fakes go in <code>Fakes.swift</code> (&quot;add only&quot;).
+  Why: (a) Best practice for actor re-entrancy. (b) Project convention in <code>CODEBASE.md</code> &quot;Test helpers&quot;.
+  Fix: (a) Clear the marker only when <code>inFlight[name] == digest</code>. (b) Move both fakes to <code>Fakes.swift</code> (add only).</div></details><h3>Spec</h3><p><b>4 findings: P1, P2, P3 fixed in 6fc838f; P4 left</b> (the Dynamic Island is required by the API).</p><table><tr><th>ID</th><th>Status</th></tr><tr><td>P1 start time reset on relaunch</td><td>fixed</td></tr><tr><td>P2 pushed activity start recorded late</td><td>fixed</td></tr><tr><td>P3 lock screen height near the 160 pt limit</td><td>fixed, not yet measured</td></tr><tr><td>P4 extra Dynamic Island layout</td><td>left</td></tr></table><details open><summary>The Spec report as received</summary><div class="report">Spec axis, fixed point 6bde5c0 to HEAD 55589bb, spec #8 with tickets #19, #21, #22 and carried finding P7. I ran this myself and started no other agents. I did not edit any files.
+
+Summary: 4 findings (1 must-fix, 2 should-fix, 1 nit). The worst is P1: the P7 fix reports a wrong <code>started_at</code> after every relaunch, so the vault can plan the 7 h restart too late (story 33).
+
+Coverage checked and found implemented:
+- <b>#19 acceptance criteria.</b> The registrar does a create-or-update through the variables API with the #12 names (<code>PushTokenRegistrar.swift:21-26, 190-219</code>). Unchanged values are skipped by digest (<code>PushTokenRegistrar.swift:193-196</code>). Logs go under <code>push</code> with status only. A feed-changed push runs the refresh with the <code>.feedChangedPush</code> trigger (<code>App/Push/AppDelegate.swift:44-52</code>). Tokens show with Copy and the <code>gh variable set</code> command (<code>App/Config/PushTokensSection.swift:30-47</code>). Tests exist in <code>PushTokenRegistrarTests.swift</code>.
+- <b>#21 acceptance criteria.</b> The provider uses <code>.widgetTimeline</code>, then <code>WidgetTimeline.entries</code> (<code>Widget/Widgets/MomentTimelineProvider.swift:41-50</code>). The three families draw every Moment case, stale and private included, and each family has a <code>#Preview</code> (<code>MomentWidgetViews.swift:141-163</code>). A tap opens the app by default. It logs under <code>widget</code>.
+- <b>#22 acceptance criteria.</b> Buttons show only for a work block, including after it ends (<code>LiveActivityPresentation.swift:42</code>). The Done and Failed intents log the block id only (<code>Shared/Intents/LiveActivityIntents.swift:22, 37</code>). What happened? opens an empty text sheet (<code>App/LiveActivity/WhatHappenedView.swift</code>). The host does start, update and end, and exposes token and phone-state streams.
+
+Test run: <code>cd LabHubCore &amp;&amp; swift test</code> gives 357 tests, 2 issues, both inside the known stale test (see Other issues).
+
+- ID: P1
+  Axis: Spec
+  Severity: must-fix
+  Location: LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:280-285, 342-343; App/LiveActivity/LiveActivityHost.swift:49-55; App/LiveActivity/ActivityKitController.swift:111-113, 181-184, 199-209; App/Push/AppDelegate.swift:30-31
+  What: The P7 fix gives a running activity <code>startedAt = instant</code> on first sighting inside the planner. That value is in memory only: <code>LiveActivityHost.planner</code> is built with no <code>startedAt</code> (<code>LiveActivityHost.swift:29</code>), so every relaunch (including a background launch from a feed-changed push) restarts the clock at the relaunch time. The planner now always supplies a non-nil <code>startedAt</code> for a running activity. That makes the fallback in <code>didRefresh</code> (<code>LiveActivityHost.swift:51-52</code>) dead code, and that fallback is the one that reads the controller&#x27;s persisted start date. The persisted date is saved per activity id in UserDefaults and is correct for activities the app started. Two writers then publish different <code>started_at</code> values to <code>LA_PHONE_STATE</code>. <code>ActivityKitController</code> event publishes use the persisted date (<code>ActivityKitController.swift:117, 133, 183</code>), and <code>didRefresh</code> publishes the planner&#x27;s value (<code>LiveActivityHost.swift:55</code>). The relaunch-time value arrives last and wins in the variable. Example: the app started an activity at 07:30, the app is relaunched at 11:00, and the vault is told 11:00. It then plans the restart for 18:00, which is about 10.5 h after the real start, past iOS&#x27;s 8 h limit, so the activity dies mid-day.
+  Why: Story 33 (&quot;restart the Live Activity before iOS&#x27;s limit&quot;) and the spec&#x27;s lifecycle decision &quot;Restarts: before iOS&#x27;s 8-hour limit&quot;. Also the carried P7, which this change was meant to fix.
+  Fix: Make the controller&#x27;s persisted start date the single source for <code>started_at</code>. In <code>didRefresh</code>, when the state is <code>.running</code>, prefer <code>await controller.phoneState().startedAt</code> and fall back to the planner&#x27;s value only when that is nil. Or seed <code>LiveActivityPlanner(startedAt:)</code> from the persisted date for the running activity. Add a test where a known start earlier than the first sighting survives a planner re-created at relaunch.
+
+- ID: P2
+  Axis: Spec
+  Severity: should-fix
+  Location: LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift:282-285; App/LiveActivity/ActivityKitController.swift:113
+  What: For a push-started activity, the first sighting is only when the app first noticed it, not when iOS started it. If the app was not running, or the push started it hours before the app next opens, <code>started_at</code> is late by that gap. The same late value is used by the controller&#x27;s fallback at <code>ActivityKitController.swift:113</code>. So even after P1, the restart for such an activity can come after the 8 h limit.
+  Why: Story 33 and the carried P7.
+  Fix: Use a conservative lower bound for a sighted-but-unstarted activity: the earlier of the first sighting and the content state&#x27;s <code>start</code> (the block start), or the vault&#x27;s own push time if it is available in <code>LA_PHONE_STATE</code>. Or accept the limitation explicitly in the report and in <code>CODEBASE.md</code>. Either way it needs a decision, not silence.
+
+- ID: P3
+  Axis: Spec
+  Severity: should-fix
+  Location: Widget/LiveActivity/LabHubLiveActivity.swift:70-118, 164-179 (previews)
+  What: The ticket requires the lock screen view to be under 160 points. Nothing checks this, and the heaviest case is close to the limit. That case is a work block with the stale label, a detail line, the buttons and 12 pt vertical padding. By estimate it is about 156 pt at default Dynamic Type. Larger Dynamic Type, or a two-line title when it has no buttons, would exceed it.
+  Why: #22 acceptance criterion &quot;Live Activity view for each phase, stale and private, under 160 points&quot;. Spec &quot;UI work happens in Xcode previews and the simulator&quot;, and no simulator check has been run.
+  Fix: Measure the &quot;Work block, feed stale&quot; preview at default and larger text sizes in the simulator. If it is tight, drop the separate stale row by folding &quot;May be out of date&quot; into the detail line, or reduce the padding.
+
+- ID: P4
+  Axis: Spec
+  Severity: nit
+  Location: Widget/LiveActivity/LabHubLiveActivity.swift:22-58
+  What: The change adds a full Dynamic Island layout (expanded, compact and minimal regions). #22 asks only for &quot;the big lock screen view&quot;, and the spec&#x27;s Live Activity section never mentions the Dynamic Island. This is unrequested scope, though it is small and <code>dynamicIsland</code> is required by the API.
+  Why: Spec #8 Solution and #22 &quot;What to build&quot; (lock screen view only).
+  Fix: Keep it if wanted, but say so in the ticket report. The minimal version would be one compact view with no buttons.</div></details><script>
+function answer(btn, ok) {
+  const box = btn.parentElement;
+  box.querySelectorAll('button').forEach(b => b.classList.remove('right', 'wrong'));
+  btn.classList.add(ok ? 'right' : 'wrong');
+  const why = box.querySelector('.note');
+  if (!why.dataset.text) why.dataset.text = why.innerHTML;
+  why.innerHTML = (ok ? '<b>Right.</b> ' : '<b>Not quite.</b> ') + why.dataset.text;
+  why.hidden = false;
+}
+// Illustration of WidgetTimeline.entries and the reload rules, in minutes since Mon Jan 5, 00:00 (toy data).
+const GENERATED = 17 * 60, STALE = GENERATED + 26 * 60;
+const BASE = [
+  {s: 1050, e: 1110, k: 'work', t: 'Practice exercises'},
+  {s: 1110, e: 1170, k: 'work', t: 'Write the report'},
+  {s: 1230, e: 1260, k: 'break', t: 'Dinner'},
+  {s: 1260, e: 1320, k: 'work', t: 'Busy'}
+];
+const EXTRA = {s: 1350, e: 1395, k: 'work', t: 'Block added later'};
+const S = {t: 17 * 60, vault: BASE.slice(), cache: BASE.slice(), built: BASE.slice(), schedule: [], log: []};
+
+function resolve(blocks, at) {
+  const stale = at - GENERATED > 26 * 60;
+  const cur = blocks.find(b => b.s <= at && at < b.e);
+  if (cur) return {kind: cur.k === 'break' ? 'inBreak' : 'inBlock', block: cur, stale};
+  const next = blocks.filter(b => at < b.s).sort((a, b) => a.s - b.s)[0];
+  if (next) return {kind: 'waiting', block: next, stale};
+  return {kind: stale ? 'cantRefresh' : 'nothingLeft', stale};
+}
+function entries(blocks, now) {
+  const instants = new Set([now]);
+  for (const b of blocks) {
+    if (b.s > now) instants.add(b.s);
+    if (b.e > now) instants.add(b.e);
+  }
+  if (STALE + 1 / 60 > now) instants.add(STALE + 1 / 60);
+  return [...instants].sort((a, b) => a - b).map(i => ({date: i, moment: resolve(blocks, i)}));
+}
+function clock(m) {
+  const day = Math.floor(m / 1440), x = Math.floor(m % 1440), h = Math.floor(x / 60);
+  return (day ? 'Tue ' : 'Mon ') + (h % 12 || 12) + ':' + String(x % 60).padStart(2, '0') + (h < 12 ? ' AM' : ' PM') +
+    (m % 1 ? ' (+1 s)' : '');
+}
+function iso(m) { // the log prints UTC; the toy phone is at UTC-5
+  return new Date(Date.UTC(2026, 0, 5) + (m + 300) * 60000).toISOString().slice(0, 19) + 'Z';
+}
+function say(line) { S.log.unshift(line); S.log = S.log.slice(0, 8); }
+function build(why) {
+  S.built = S.cache.slice();
+  S.schedule = entries(S.built, S.t);
+  if (why) say(why);
+  say('[widget] schedule at ' + iso(S.t) + ': ' + S.schedule.length + ' entries, from ' +
+    iso(S.schedule[0].date) + ' to ' + iso(S.schedule[S.schedule.length - 1].date));
+}
+function shown() {
+  let e = S.schedule[0];
+  for (const x of S.schedule) if (x.date <= S.t) e = x;
+  return e;
+}
+function face(m) {
+  const warn = m.stale && m.block ? ' · May be out of date' : '';
+  if (m.kind === 'inBlock') return ['Work', m.block.t, 'until ' + clock(m.block.e) + warn];
+  if (m.kind === 'inBreak') return ['Break', m.block.t, 'until ' + clock(m.block.e) + warn];
+  if (m.kind === 'waiting') return ['Next', m.block.t, 'at ' + clock(m.block.s) + warn];
+  if (m.kind === 'nothingLeft') return ['Done', 'Nothing left', ''];
+  return ["Can't refresh", 'Open Lab Hub', ''];
+}
+function $(id) { return document.getElementById(id); }
+function paint(id, m) {
+  const f = face(m);
+  $(id).innerHTML = '<b>' + f[0] + '</b><span>' + f[1] + '</span><small>' + f[2] + '</small>';
+}
+function render() {
+  $('now').textContent = clock(S.t);
+  const on = shown();
+  paint('widget', on.moment);
+  paint('truth', resolve(S.cache, S.t));
+  $('entries').innerHTML = S.schedule.map(e =>
+    '<li class="' + (e === on ? 'on' : '') + '">' + clock(e.date) + ' → ' + face(e.moment).slice(0, 2).join(': ') + '</li>').join('');
+  $('log').textContent = S.log.join('\n');
+}
+function setTime(v) { S.t = Number(v); render(); }
+function editPlan() {
+  if (!S.vault.includes(EXTRA)) S.vault = S.vault.concat(EXTRA);
+  say('(vault) plan edited and pushed: new block 10:30 PM – 11:15 PM');
+  render();
+}
+function openApp() {
+  S.cache = S.vault.slice();
+  say('[network] app fetched the feed into the shared cache');
+  if ($('fix').checked) build('[widget] asked the widget to reload after a foreground refresh');
+  render();
+}
+function iosAsks() {
+  S.cache = S.vault.slice();
+  build('(iOS) asked the widget for a new timeline; the widget fetched');
+  render();
+}
+function reset() {
+  S.t = 17 * 60; S.vault = BASE.slice(); S.cache = BASE.slice(); S.log = [];
+  $('slider').value = S.t;
+  build(); render();
+}
+if (typeof document !== 'undefined') reset();
+</script></body></html>

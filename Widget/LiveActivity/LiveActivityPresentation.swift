@@ -40,8 +40,8 @@ struct LiveActivityPresentation: Equatable {
         let looked = LiveActivityPlan.text(for: content, cachedFeed: cachedFeed, at: now, timeZone: timeZone)
         let ended = activityEnded || now >= content.end
         let buttons = LiveActivityPlan.showsButtons(for: content)
-        let endTime = clock(content.end, in: timeZone)
-        let startTime = clock(content.start, in: timeZone)
+        let endTime = LiveActivityPlan.clock(content.end, in: timeZone)
+        let startTime = LiveActivityPlan.clock(content.start, in: timeZone)
 
         var label: String
         var detail: String?
@@ -67,25 +67,21 @@ struct LiveActivityPresentation: Equatable {
                                         blockID: content.blockID, isCantRefresh: false)
     }
 
-    /// `h:mm AM`, spelled out like LabHubCore's fallback text so the two read the same.
-    static func clock(_ date: Date, in zone: TimeZone) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let parts = calendar.dateComponents([.hour, .minute], from: date)
-        let hour = parts.hour ?? 0
-        let hour12 = hour % 12 == 0 ? 12 : hour % 12
-        return "\(hour12):\(String(format: "%02d", parts.minute ?? 0)) \(hour < 12 ? "AM" : "PM")"
-    }
-
     /// "Next: <text> · <time>" for what follows an ended block, from the cache with the private rule.
     /// `nil` when the cache can't say (the app fixes the activity when it opens).
     private static func nextLine(after content: LiveActivityContentState, cachedFeed: Data?,
                                  timeZone: TimeZone) -> String? {
         guard let cachedFeed else { return nil }
-        guard let moment = try? Moment.resolve(feedData: cachedFeed, at: content.end, log: LabHubLog(sinks: [])) else { return nil }
+        let moment: Moment
+        do {
+            moment = try Moment.resolve(feedData: cachedFeed, at: content.end, log: LabHubLog(sinks: []))
+        } catch {
+            LabHubLog.shared.warning(.widget, "could not resolve the next block from the cached feed")
+            return nil
+        }
         switch moment {
         case .inBlock(let text, _, let start, _, _), .inBreak(let text, _, let start, _, _), .waiting(let text, _, let start, _, _):
-            return "Next: \(text) \u{00B7} \(clock(start, in: timeZone))"
+            return "Next: \(text) \u{00B7} \(LiveActivityPlan.clock(start, in: timeZone))"
         case .nothingLeft:
             return "Nothing left today"
         case .cantRefresh:
@@ -96,18 +92,18 @@ struct LiveActivityPresentation: Equatable {
 
 // MARK: - Reading the cache
 
-/// The cached feed's bytes, read synchronously: a Live Activity view can't await. This mirrors only the
-/// `body` key of `AppGroupFeedCache`'s file (`Stored`), so a change to that file's format needs a change here.
+/// The cached feed's bytes, read synchronously: a Live Activity view can't await.
 enum LiveActivityCacheReader {
-    private struct Stored: Decodable { var body: Data }
-
     static func cachedFeed(config: [String: String] = LabHubStores.configValues()) -> Data? {
         guard let group = config[AppConfig.Key.appGroup.rawValue],
               let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            LabHubLog.shared.error(.cache, "Live Activity cannot access the App Group container")
             return nil
         }
-        let url = directory.appendingPathComponent(AppGroupFeedCache.fileName)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return (try? JSONDecoder().decode(Stored.self, from: data))?.body
+        do {
+            return try AppGroupFeedCache(directory: directory).loadSynchronously()?.body
+        } catch {
+            return nil // AppGroupFeedCache logged the read error.
+        }
     }
 }

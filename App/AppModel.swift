@@ -4,6 +4,7 @@
 import Foundation
 import LabHubCore
 import Observation
+import WidgetKit
 
 @MainActor
 @Observable
@@ -61,6 +62,12 @@ final class AppModel {
         state.problem = Self.problem(after: outcome, trigger: trigger, previous: state.problem)
         state.cacheAge = outcome.cacheAge
         state.hasRefreshed = true
+        // The widget keeps the schedule it last built until iOS asks again, so after a fetch tell it to
+        // rebuild from the feed just cached. A clock tick fetches nothing, so it has nothing new to show.
+        if trigger.fetchesFeed {
+            WidgetCenter.shared.reloadAllTimelines()
+            log.info(.widget, "asked the widget to reload after a \(trigger.rawValue) refresh")
+        }
         await LiveActivityHost.didRefresh(outcome, trigger: trigger)
     }
 

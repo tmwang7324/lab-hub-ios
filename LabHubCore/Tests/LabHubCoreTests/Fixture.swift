@@ -33,12 +33,12 @@ extension Fixture {
         return try JSONSerialization.data(withJSONObject: json)
     }
 
-    /// A fixture with its list of plans (`days`) edited, e.g. to empty a plan or reorder the plans.
+    /// A fixture with its list of plans (`plans`) edited, e.g. to empty a plan or reorder the plans.
     static func mutatedDays(_ name: String, _ edit: @escaping (inout [[String: Any]]) -> Void) throws -> Data {
         try mutated(name) { json in
-            var days = json["days"] as! [[String: Any]]
+            var days = json["plans"] as! [[String: Any]]
             edit(&days)
-            json["days"] = days
+            json["plans"] = days
         }
     }
 

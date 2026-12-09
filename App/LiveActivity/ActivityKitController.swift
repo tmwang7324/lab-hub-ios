@@ -1,7 +1,7 @@
 // `LiveActivityController` over ActivityKit: starts, updates and ends the one Live Activity, and watches
 // every activity of type `LabHubActivityAttributes`, including ones the vault Action started by push.
 //
-// What it reports (for #19, through `LiveActivityHost`):
+// What it reports through `LiveActivityHost` to `AppDelegate`:
 //   - the push-to-start token (`pushToStartTokens`),
 //   - each activity's update token (`updateTokens`, with the activity id),
 //   - the phone state: running, dismissed or none, with when it started (`phoneStates`).
@@ -30,7 +30,7 @@ enum LiveActivityControllerError: Error {
 actor ActivityKitController: LiveActivityController {
     typealias Activity = ActivityKit.Activity<LabHubActivityAttributes>
 
-    // Streams keep the newest value until a consumer attaches, so #19 can plug in after launch.
+    // Streams buffer recent values until AppDelegate consumes them.
     nonisolated let pushToStartTokens: AsyncStream<Data>
     nonisolated let updateTokens: AsyncStream<LiveActivityUpdateToken>
     nonisolated let phoneStates: AsyncStream<LiveActivityPhoneState>
@@ -64,7 +64,11 @@ actor ActivityKitController: LiveActivityController {
     func beginObserving() {
         guard !began else { return }
         began = true
-        for activity in Activity.activities { observe(id: activity.id, startedHere: false) }
+        let activities = Activity.activities
+        let currentIDs = Set(activities.map(\.id))
+        let retainedDates = startDates().filter { currentIDs.contains($0.key) }
+        defaults.set(retainedDates, forKey: Self.startDatesKey)
+        for activity in activities { observe(id: activity.id, startedHere: false) }
         Task { await Self.watchPushToStartTokens(of: self) }
         Task { await Self.watchNewActivities(of: self) }
         publishPhoneState()

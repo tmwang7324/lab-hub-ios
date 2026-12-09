@@ -44,7 +44,7 @@ struct FixtureLeakTests {
             leaks.append("warning: \(warning)")
         }
 
-        for day in json["days"] as? [[String: Any]] ?? [] {
+        for day in json["plans"] as? [[String: Any]] ?? [] {
             let date = day["date"] as? String ?? "?"
             for (key, value) in day {
                 if let pattern = Self.dayRules[key] {

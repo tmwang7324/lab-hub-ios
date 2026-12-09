@@ -2,10 +2,7 @@
 // hands each change to `PushTokenRegistrar`. Logs through LabHubLog under `push`, never a token value.
 //
 // Calls from elsewhere:
-//   - AppDelegate: `deviceToken(_:)`, `registrationFailed(_:)`.
-//   - LiveActivityHost (#22): `pushToStartToken(_:)` from `Activity<LabHubActivityAttributes>.pushToStartTokenUpdates`
-//     and `updateToken(_:)` from each activity's `pushTokenUpdates`.
-//   - AppModel.refresh: `didRefresh(_:)` after every refresh, which reports the phone state.
+//   - AppDelegate forwards device registration results, Live Activity tokens, and phone states.
 
 import Foundation
 import LabHubCore
@@ -43,13 +40,9 @@ final class PushTokenCenter {
             memory: UserDefaultsRegisteredValueStore(), log: log)
     }
 
-    /// A debug build runs against Apple's sandbox APNs; a distribution build against production.
+    /// Matches the development APNs entitlement in project.yml for every build configuration.
     static var environment: PushEnvironment {
-        #if DEBUG
         .sandbox
-        #else
-        .production
-        #endif
     }
 
     func deviceToken(_ token: Data) async {

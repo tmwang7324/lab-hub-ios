@@ -29,6 +29,7 @@ struct AppGroupFeedCacheTests {
         try await cache.save(sample())
 
         #expect(try await cache.load() == sample())
+        #expect(try cache.loadSynchronously() == sample())
     }
 
     @Test("a feed saved without an etag reads back without one")
@@ -108,9 +109,26 @@ struct AppGroupFeedCacheTests {
         }
         #expect(recorder.messages(.warning, .cache).count == 4)
 
+        #expect(try cache.loadSynchronously() == nil)
+        #expect(recorder.messages(.warning, .cache).count == 5)
+
         // And the next save repairs it.
         try await cache.save(sample())
         #expect(try await cache.load() == sample())
+    }
+
+    @Test("an unreadable cache reports the error without exposing the path")
+    func unreadableCacheIsLogged() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recorder = LogRecorder()
+        let cache = AppGroupFeedCache(directory: directory, log: recorder.log)
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent(AppGroupFeedCache.fileName),
+                                                withIntermediateDirectories: false)
+
+        #expect(throws: (any Error).self) { try cache.loadSynchronously() }
+        #expect(recorder.messages(.error, .cache).count == 1)
+        #expect(!recorder.entries.contains { $0.message.contains(directory.path) })
     }
 
     @Test("nothing logs the feed text")

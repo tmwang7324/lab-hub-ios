@@ -3,7 +3,7 @@
   "generated_at": "2026-11-20T06:00:00-05:00",
   "today": "2026-11-20",
   "source_commit": "0000000",
-  "days": [
+  "plans": [
     {
       "date": "2026-11-19",
       "p1": "Project A",

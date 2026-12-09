@@ -87,7 +87,7 @@ def sanitize(feed: dict) -> dict:
     # a fixed, realistic build time: 6:00 AM New York on the feed's "today"
     out["generated_at"] = f"{feed['today']}T06:00:00-05:00"
     out["source_commit"] = "0000000"
-    out["days"] = [sanitize_day(d, i) for i, d in enumerate(feed["days"])]
+    out["plans"] = [sanitize_day(d, i) for i, d in enumerate(feed["plans"])]
     out["warnings"] = [f"Warning {i + 1}" for i in range(len(feed.get("warnings") or []))]
     return out
 

@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// The whole `feed.json`: one `Plan` per day.
+/// The whole `feed.json`: a collection of plans.
 struct Feed: Decodable, Equatable, Sendable {
     let version: Int
     /// When the Action built this feed. Required: without it the app can't tell a stale feed.
@@ -12,7 +12,7 @@ struct Feed: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version
         case generatedAt = "generated_at"
-        case plans = "days"
+        case plans
     }
 
     /// The schema version this decoder and the fixtures are written against (ADR 0004).
@@ -75,7 +75,7 @@ struct Feed: Decodable, Equatable, Sendable {
     }
 }
 
-/// One "day's" plan. Its blocks carry the plan's date in their `id`.
+/// One plan, which may extend past midnight. Its blocks carry the plan's date in their `id`.
 struct Plan: Decodable, Equatable, Sendable {
     let date: String
     let blocks: [Block]

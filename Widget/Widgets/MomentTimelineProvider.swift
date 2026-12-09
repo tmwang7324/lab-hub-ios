@@ -14,8 +14,9 @@ import WidgetKit
 
 struct MomentTimelineProvider: TimelineProvider {
     /// How soon iOS is asked to call again. The schedule already covers every block change, so this is only
-    /// to pick up a plan written meanwhile; iOS decides the real rate.
-    static let refreshInterval: TimeInterval = 30 * 60
+    /// to pick up a plan written meanwhile. It is the earliest time, not a promise: iOS gives a widget a daily
+    /// reload budget (roughly 40 to 70), far below the 288 that 5 minutes would need, so real gaps are longer.
+    static let refreshInterval: TimeInterval = 20 * 60
 
     func placeholder(in context: Context) -> MomentEntry {
         MomentEntry(date: .now, moment: MomentSamples.inBlock)

@@ -27,7 +27,7 @@ struct FeedDiagnosticsTests {
         #expect(throws: (any Error).self) { try Feed.decode(data, log: recorder.log) }
 
         let line = try #require(recorder.messages(.error, .feed).first)
-        #expect(line.contains("days[1].blocks[0].kind"))
+        #expect(line.contains("plans[1].blocks[0].kind"))
         #expect(recorder.messages(.info, .feed).isEmpty, "a failed decode must not also claim success")
     }
 

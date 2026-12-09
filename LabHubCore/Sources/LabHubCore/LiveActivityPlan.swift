@@ -182,7 +182,7 @@ extension LiveActivityPlan {
     }
 
     /// `h:mm AM`, spelled out so the text doesn't change with the OS's spacing characters.
-    static func clock(_ date: Date, in zone: TimeZone) -> String {
+    public static func clock(_ date: Date, in zone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let parts = calendar.dateComponents([.hour, .minute], from: date)

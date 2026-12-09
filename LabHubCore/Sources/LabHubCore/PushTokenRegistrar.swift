@@ -142,8 +142,13 @@ public actor PushTokenRegistrar {
     private let memory: any RegisteredValueStore
     private let log: LabHubLog
     private var digests: [String: String]
-    /// Digests being written right now, so two calls with one value send it once.
-    private var inFlight: [String: String] = [:]
+    /// The last queued write for each variable; writes to different variables can run independently.
+    private struct PendingWrite {
+        let id: UUID
+        let digest: String
+        let task: Task<RegistrationResult, Never>
+    }
+    private var inFlight: [String: PendingWrite] = [:]
 
     public init(transport: any VariablesTransport, memory: any RegisteredValueStore, log: LabHubLog = .shared) {
         self.transport = transport
@@ -190,13 +195,29 @@ public actor PushTokenRegistrar {
     public func register(_ variable: PushVariable, value: String) async -> RegistrationResult {
         let name = variable.rawValue
         let digest = Self.digest(value)
-        if digests[name] == digest || inFlight[name] == digest {
+        if let pending = inFlight[name], pending.digest == digest {
+            let result = await pending.task.value
+            if case .failed = result { return result }
             log.debug(.push, "variable \(name): unchanged, not sent")
             return .unchanged
         }
-        inFlight[name] = digest
-        defer { inFlight[name] = nil }
+        if inFlight[name] == nil, digests[name] == digest {
+            log.debug(.push, "variable \(name): unchanged, not sent")
+            return .unchanged
+        }
+        let previous = inFlight[name]?.task
+        let id = UUID()
+        let task = Task {
+            if let previous { _ = await previous.value }
+            return await self.write(name: name, value: value, digest: digest)
+        }
+        inFlight[name] = PendingWrite(id: id, digest: digest, task: task)
+        let result = await task.value
+        if inFlight[name]?.id == id { inFlight[name] = nil }
+        return result
+    }
 
+    private func write(name: String, value: String, digest: String) async -> RegistrationResult {
         var result = RegistrationResult.updated
         do {
             var status = try await transport.send(.update, name: name, value: value)

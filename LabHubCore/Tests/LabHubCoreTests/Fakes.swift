@@ -185,3 +185,74 @@ final class FakeLiveActivityController: LiveActivityController, @unchecked Senda
         }
     }
 }
+
+// MARK: - Stand-ins
+
+/// Plays GitHub's variables API: PATCH updates a variable that exists (204) or says 404; POST creates (201).
+/// `failing` overrides every answer with a status; `offline` makes every call throw.
+final class FakeVariablesTransport: VariablesTransport, @unchecked Sendable {
+    struct Call: Equatable { let write: VariableWrite; let name: String; let value: String }
+    private struct State {
+        var existing: Set<String>
+        var calls: [Call] = []
+        var failing: Int?
+        var offline = false
+    }
+    private let state: OSAllocatedUnfairLock<State>
+
+    init(existing: Set<String> = []) { state = OSAllocatedUnfairLock(initialState: State(existing: existing)) }
+
+    var calls: [Call] { state.withLock { $0.calls } }
+    var failing: Int? {
+        get { state.withLock { $0.failing } }
+        set { state.withLock { $0.failing = newValue } }
+    }
+    var offline: Bool {
+        get { state.withLock { $0.offline } }
+        set { state.withLock { $0.offline = newValue } }
+    }
+
+    func send(_ write: VariableWrite, name: String, value: String) async throws -> Int {
+        try state.withLock {
+            $0.calls.append(Call(write: write, name: name, value: value))
+            if $0.offline { throw FakeError.offline }
+            if let status = $0.failing { return status }
+            switch write {
+            case .update: return $0.existing.contains(name) ? 204 : 404
+            case .create: $0.existing.insert(name); return 201
+            }
+        }
+    }
+}
+
+/// Keeps what the registrar remembers in memory.
+final class FakeRegisteredValueStore: RegisteredValueStore, @unchecked Sendable {
+    private let state: OSAllocatedUnfairLock<[String: String]>
+    init(_ initial: [String: String] = [:]) { state = OSAllocatedUnfairLock(initialState: initial) }
+    var stored: [String: String] { state.withLock { $0 } }
+    func load() -> [String: String] { state.withLock { $0 } }
+    func save(_ digests: [String: String]) { state.withLock { $0 = digests } }
+}
+
+
+/// Holds each write until a test releases it, so overlapping registrations can be inspected.
+actor PausedVariablesTransport: VariablesTransport {
+    private(set) var values: [String] = []
+    private var pending: [CheckedContinuation<Int, Never>] = []
+    private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
+
+    func send(_ write: VariableWrite, name: String, value: String) async throws -> Int {
+        values.append(value)
+        let ready = waiters.filter { values.count >= $0.0 }
+        waiters.removeAll { values.count >= $0.0 }
+        for (_, waiter) in ready { waiter.resume() }
+        return await withCheckedContinuation { pending.append($0) }
+    }
+
+    func waitForCalls(_ count: Int) async {
+        if values.count >= count { return }
+        await withCheckedContinuation { waiters.append((count, $0)) }
+    }
+
+    func completeNext() { pending.removeFirst().resume(returning: 204) }
+}

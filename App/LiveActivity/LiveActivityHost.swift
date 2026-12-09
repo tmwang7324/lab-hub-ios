@@ -1,18 +1,15 @@
 // The app side of the Live Activity (ticket #22): carries out start, update and end through ActivityKit,
 // and reports what #19's `PushTokenRegistrar` needs.
 //
-// WIRING. `AppModel` calls `didRefresh` after every refresh. The planner (LabHubCore) decides what to do,
-// so `AppModel` should build its `Refresher` with `liveActivity: LiveActivityHost.planner`; then
-// `outcome.liveActivity` is set and `didRefresh` only forwards the phone state. If it isn't wired,
-// `didRefresh` plans by itself with the same planner (the kind of a waiting block is then assumed work,
-// which only changes the content state's `kind`; buttons need phase `block`, so they are unaffected).
+// `AppModel` passes this host's planner to `Refresher` and calls `didRefresh` after each refresh.
+// The host publishes the resulting phone state, preferring the controller's saved start date.
+// If an outcome has no Live Activity plan, `didRefresh` plans from the on-screen Moment.
 //
-// FOR #19 (all `AsyncStream`s that keep the newest value until a consumer starts, so plugging in late
-// loses nothing; each has one consumer):
+// `AppDelegate` consumes these streams and forwards their values to `PushTokenCenter`:
 //   LiveActivityHost.pushToStartTokens  : Data                      the Live Activity push-to-start token
 //   LiveActivityHost.updateTokens       : LiveActivityUpdateToken   an activity's update token + activity id
 //   LiveActivityHost.phoneStates        : LiveActivityPhoneState    running / dismissed / none, started_at
-// `LiveActivityHost.start()` begins watching; `AppModel` and `didRefresh` call it, and it is idempotent.
+// `LiveActivityHost.start()` begins watching and is safe to call more than once.
 
 import Foundation
 import LabHubCore

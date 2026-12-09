@@ -7,54 +7,6 @@ import Testing
 // and the phone state to the vault repo's Actions variables, through a stand-in transport. One group of
 // tests per acceptance criterion. Every token here is made up; this repo is public.
 
-// MARK: - Stand-ins
-
-/// Plays GitHub's variables API: PATCH updates a variable that exists (204) or says 404; POST creates (201).
-/// `failing` overrides every answer with a status; `offline` makes every call throw.
-final class FakeVariablesTransport: VariablesTransport, @unchecked Sendable {
-    struct Call: Equatable { let write: VariableWrite; let name: String; let value: String }
-    private struct State {
-        var existing: Set<String>
-        var calls: [Call] = []
-        var failing: Int?
-        var offline = false
-    }
-    private let state: OSAllocatedUnfairLock<State>
-
-    init(existing: Set<String> = []) { state = OSAllocatedUnfairLock(initialState: State(existing: existing)) }
-
-    var calls: [Call] { state.withLock { $0.calls } }
-    var failing: Int? {
-        get { state.withLock { $0.failing } }
-        set { state.withLock { $0.failing = newValue } }
-    }
-    var offline: Bool {
-        get { state.withLock { $0.offline } }
-        set { state.withLock { $0.offline = newValue } }
-    }
-
-    func send(_ write: VariableWrite, name: String, value: String) async throws -> Int {
-        try state.withLock {
-            $0.calls.append(Call(write: write, name: name, value: value))
-            if $0.offline { throw FakeError.offline }
-            if let status = $0.failing { return status }
-            switch write {
-            case .update: return $0.existing.contains(name) ? 204 : 404
-            case .create: $0.existing.insert(name); return 201
-            }
-        }
-    }
-}
-
-/// Keeps what the registrar remembers in memory.
-final class FakeRegisteredValueStore: RegisteredValueStore, @unchecked Sendable {
-    private let state: OSAllocatedUnfairLock<[String: String]>
-    init(_ initial: [String: String] = [:]) { state = OSAllocatedUnfairLock(initialState: initial) }
-    var stored: [String: String] { state.withLock { $0 } }
-    func load() -> [String: String] { state.withLock { $0 } }
-    func save(_ digests: [String: String]) { state.withLock { $0 = digests } }
-}
-
 private struct Rig {
     let registrar: PushTokenRegistrar
     let transport: FakeVariablesTransport
@@ -206,6 +158,24 @@ struct PushTokenRegistrarUnchangedTests {
 
         let changed = LiveActivityPhoneState(activity: .none, startedAt: nil, swipeReportable: false)
         #expect(await r.registrar.report(phoneState: changed) == .updated)
+    }
+
+    @Test("changed values for one variable are written in order")
+    func changedValuesWaitForEarlierWrites() async throws {
+        let transport = PausedVariablesTransport()
+        let registrar = PushTokenRegistrar(transport: transport, memory: FakeRegisteredValueStore(), log: LogRecorder().log)
+        let first = Task { await registrar.register(.updateToken, value: "first") }
+        await transport.waitForCalls(1)
+        let second = Task { await registrar.register(.updateToken, value: "second") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await transport.values == ["first"])
+        await transport.completeNext()
+        await transport.waitForCalls(2)
+        #expect(await transport.values == ["first", "second"])
+        await transport.completeNext()
+        #expect(await first.value == .updated)
+        #expect(await second.value == .updated)
+        #expect(await registrar.register(.updateToken, value: "second") == .unchanged)
     }
 
     @Test("two writes of the same value at once send it once")
