@@ -44,17 +44,23 @@ final class AppModel {
         self.state = initial
     }
 
-    /// A tap on Done or Skipped for the block the Moment names: queue the event and start sending. The send
-    /// waits for the vault's run, so it runs in a `Task` with background time (the phone is usually locked
-    /// right after a tap); the buttons give way to a "Marked" line at once. Failed doesn't come here: it opens
-    /// the what-happened form, which sends the Failed event.
+    /// A tap on Done or Skipped for the block the Moment names (see `mark(blockID:status:note:at:)`). Failed
+    /// doesn't come here: it opens the what-happened form, which sends the Failed event with its note.
     func mark(_ status: TapStatus, at instant: Date = .now) {
-        guard case .inBlock(_, let blockID, _, _, _) = state.moment, state.marked[blockID] == nil else { return }
+        guard case .inBlock(_, let blockID, _, _, _) = state.moment else { return }
+        mark(blockID: blockID, status: status, note: nil, at: instant)
+    }
+
+    /// Queues a tap and starts sending it. The send waits for the vault's run, so it runs in a `Task` with
+    /// background time (the phone is usually locked right after a tap); the buttons give way to a "Marked"
+    /// line at once. The what-happened form calls this for Failed, with the note.
+    func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now) {
+        guard state.marked[blockID] == nil else { return }
         state.notice = nil
         state.marked[blockID] = status
         Task {
             let queued = await Self.withBackgroundTime("send tap") {
-                await EventQueueHost.mark(blockID: blockID, status: status, at: instant)
+                await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant)
             }
             if !queued {
                 state.marked[blockID] = nil  // nothing was queued, so offer the buttons again

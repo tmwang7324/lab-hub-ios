@@ -86,6 +86,27 @@ struct EventQueueTests {
         #expect(store.stored.map(\.status) == [.done])
     }
 
+    @Test("enqueue saves the tap and returns without sending; a later drain sends it")
+    func enqueueDoesNotSend() async {
+        let (queue, sender, store) = makeQueue(script: [.success(())])
+        let queued = await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00"))
+        #expect(queued)
+        #expect(sender.sentEvents.isEmpty)
+        #expect(store.stored.map(\.blockID) == ["2026-11-20#1"])
+        #expect(await queue.pending == 1)
+        await queue.drain()
+        #expect(sender.sentEvents.map(\.blockID) == ["2026-11-20#1"])
+        #expect(await queue.pending == 0)
+    }
+
+    @Test("enqueue on a block that already has a tap waiting queues nothing and says so")
+    func enqueueDuplicate() async {
+        let (queue, _, store) = makeQueue()
+        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00")))
+        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .failed, note: "Example", at: ny("2026-11-20 10:01")) == false)
+        #expect(store.stored.map(\.status) == [.done])
+    }
+
     @Test("a dropped event is announced by its block id")
     func droppedEventIsAnnounced() async {
         let (queue, _, _) = makeQueue(script: [.failure(Refused()), .failure(Refused()), .failure(Refused())])

@@ -78,18 +78,26 @@ public actor EventQueue {
     /// A block that already has a tap waiting is not tapped twice: the first tap wins, and the new one is
     /// ignored (the vault would otherwise apply both and keep the later Actual end, story 12).
     public func markBlock(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async {
+        await enqueue(blockID: blockID, taskText: taskText, status: status, note: note, at: at)
+        await drain()
+    }
+
+    /// Queues and saves a tap without sending it. A caller that must not lose the tap if its process ends
+    /// soon (the Live Activity's intents) queues first, then sends with a time limit. Returns `false` when the
+    /// block already has a tap waiting (the first tap wins), queuing nothing.
+    @discardableResult
+    public func enqueue(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async -> Bool {
         reloadIfNeeded()
         if events.contains(where: { $0.blockID == blockID }) {
             log.info(.activity, "block \(blockID) already has a tap waiting; ignoring this one")
-            await drain()
-            return
+            return false
         }
         let event = BlockEvent(eventID: UUID(), blockID: blockID, taskText: taskText, status: status, tappedAt: at, note: note)
         events.append(event)
         persist()
         publish()
         log.info(.activity, "block \(blockID) marked \(status.rawValue); \(events.count) waiting")
-        await drain()
+        return true
     }
 
     /// Sends waiting events first in, first out, one at a time. Stops at the first failure and keeps that

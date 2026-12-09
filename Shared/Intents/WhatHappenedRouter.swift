@@ -1,4 +1,4 @@
-// Carries "open the What happened? screen" from the intent (which runs in the app process) to the app's
+// Carries "open the what-happened form" from the intent (which runs in the app process) to the app's
 // view. The extension compiles this file too but never calls it. The app shows `WhatHappenedView` while
 // `pending` is set (see App/LiveActivity/WhatHappenedView.swift).
 
@@ -12,7 +12,7 @@ final class WhatHappenedRouter {
 
     struct Request: Identifiable, Equatable {
         let id = UUID()
-        /// Only the block id: the screen never needs plan text, and it sends nothing.
+        /// Only the block id: the form sends it with the note, and never needs plan text itself.
         let blockID: String
     }
 
