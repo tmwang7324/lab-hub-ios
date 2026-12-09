@@ -1,0 +1,62 @@
+// The one Event queue of the process, and the one way a tap reaches it. The app's buttons and the Live
+// Activity's buttons (#29) both call `mark`, so they build the same Block event (ADR 0005).
+//
+// The queue's list lives in the App Group container, next to the cached feed. The sender uses the Keychain
+// token, which needs Actions read and write on the vault repo. Never logs task text or notes.
+
+import Foundation
+import LabHubCore
+
+enum EventQueueHost {
+    static let shared: EventQueue = {
+        let config = LabHubStores.configValues()
+        let directory = LabHubStores.cacheDirectory(config: config)
+        return EventQueue(store: AppGroupEventStore(directory: directory),
+                          sender: GitHubDispatchSender(tokenStore: LabHubStores.tokenStore(config: config)))
+    }()
+
+    /// Marks a block: finds its real task text in the cached feed, then queues the event and starts sending.
+    /// Returns `nil`, queuing nothing, when the cache holds no such block (a tap on a plan that isn't there),
+    /// otherwise what the queue did (`.notSaved` means the tap can be lost if the app closes before it lands).
+    /// The call returns when the queue has finished sending what it can, which can take minutes (it waits for
+    /// the vault's run), so callers that must not wait start it in a `Task`.
+    @discardableResult
+    static func mark(blockID: String, status: TapStatus, note: String? = nil, at: Date = .now) async -> EnqueueResult? {
+        guard let text = await cachedTaskText(blockID: blockID) else { return nil }
+        return await shared.markBlock(blockID: blockID, taskText: text, status: status, note: note, at: at)
+    }
+
+    /// How long a Live Activity button waits for the send before its intent returns. iOS gives an intent a
+    /// short run; the tap is already saved by then, so a send that isn't done goes on later (the app's next
+    /// drain) and the vault skips an event it has already applied.
+    static let intentSendLimit: Duration = .seconds(25)
+
+    /// A Live Activity button's tap: find the real task text, save the event, then try to send it for up to
+    /// `intentSendLimit`. The save comes first, so the tap survives the process ending. The send is not
+    /// cancelled at the limit; the intent just stops waiting for it. Returns `false` when the cache has no such block.
+    @discardableResult
+    static func markFromIntent(blockID: String, status: TapStatus, at: Date = .now) async -> Bool {
+        guard let text = await cachedTaskText(blockID: blockID) else { return false }
+        let queue = shared
+        await queue.enqueue(blockID: blockID, taskText: text, status: status, note: nil, at: at)
+        // Race the send against the limit. Two unstructured tasks and a stream, because waiting on a task's
+        // `value` ignores cancellation: a task group would not return before the send did.
+        let (finished, finish) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let timer = Task { try? await Task.sleep(for: intentSendLimit); finish.yield() }
+        Task { await queue.drain(); finish.yield() }
+        for await _ in finished { break }
+        timer.cancel()
+        return true
+    }
+
+    /// The block's real task text from the cached feed, or `nil` (logged) when the cache holds no such block.
+    private static func cachedTaskText(blockID: String) async -> String? {
+        let config = LabHubStores.configValues()
+        let cache = AppGroupFeedCache(directory: LabHubStores.cacheDirectory(config: config))
+        guard let cached = try? await cache.load(), let text = BlockLookup.taskText(blockID: blockID, feedData: cached.body) else {
+            LabHubLog.shared.warning(.activity, "block \(blockID) not marked: it is not in the cached feed")
+            return nil
+        }
+        return text
+    }
+}

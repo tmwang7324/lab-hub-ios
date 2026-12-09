@@ -122,7 +122,7 @@ struct LiveActivityLockScreenView: View {
 
 // MARK: - Buttons
 
-/// Done and Failed run in the app and write one log line; What happened? opens the app.
+/// Done and Skipped run in the app and queue the tap; Failed opens the app to the what-happened form.
 struct LiveActivityButtons: View {
     let blockID: String
 
@@ -130,7 +130,7 @@ struct LiveActivityButtons: View {
         HStack(spacing: 8) {
             Button(intent: DoneIntent(blockID: blockID)) { pill("Done") }
             Button(intent: FailedIntent(blockID: blockID)) { pill("Failed") }
-            Button(intent: WhatHappenedIntent(blockID: blockID)) { pill("What happened?") }
+            Button(intent: SkippedIntent(blockID: blockID)) { pill("Skipped") }
         }
         .buttonStyle(.plain)
     }

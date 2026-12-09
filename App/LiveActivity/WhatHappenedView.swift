@@ -1,11 +1,16 @@
-// The What happened? screen: an empty text field that sends nothing (spec #8, out of scope: writing text
-// back to the vault). Presented from the app's root while `WhatHappenedRouter.shared.pending` is set.
-// The text lives only in this view and is dropped when it closes. It is never logged.
+// The what-happened form (#30): a text field and Submit. Submitting marks the block Failed and sends the
+// note with it; an empty note just marks it. Presented from the app's root while
+// `WhatHappenedRouter.shared.pending` is set. The text lives in this view until it is handed to the Event
+// queue (which keeps it until the vault has it). It is never logged.
 
+import LabHubCore
 import SwiftUI
 
 struct WhatHappenedView: View {
     @State private var text = ""
+    let blockID: String
+    /// Marks the block Failed with the note (nil for an empty note).
+    let submit: (String, String?) -> Void
     let close: () -> Void
 
     var body: some View {
@@ -15,14 +20,20 @@ struct WhatHappenedView: View {
                     TextField("What happened?", text: $text, axis: .vertical)
                         .lineLimit(4...10)
                 } footer: {
-                    Text("Nothing is sent yet. This only shows how the screen will open.")
+                    Text("Submitting marks this block Failed. Leave it empty to just mark it.")
                 }
             }
             .navigationTitle("What happened?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: close)
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Close", action: close)
+                    Button("Submit") {
+                        submit(blockID, WhatHappenedNote.normalized(text))
+                        close()
+                    }
                 }
             }
         }
@@ -34,8 +45,10 @@ struct WhatHappenedSheetModifier: ViewModifier {
     @Bindable var router: WhatHappenedRouter = .shared
 
     func body(content: Content) -> some View {
-        content.sheet(item: $router.pending) { _ in
-            WhatHappenedView { router.pending = nil }
+        content.sheet(item: $router.pending) { request in
+            WhatHappenedView(blockID: request.blockID, submit: { blockID, note in
+                AppModel.shared.mark(blockID: blockID, status: .failed, note: note)
+            }, close: { router.pending = nil })
         }
     }
 }
@@ -48,5 +61,5 @@ extension View {
 }
 
 #Preview("What happened?") {
-    WhatHappenedView {}
+    WhatHappenedView(blockID: "2026-11-20#1", submit: { _, _ in }, close: {})
 }

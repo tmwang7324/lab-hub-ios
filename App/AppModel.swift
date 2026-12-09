@@ -4,6 +4,7 @@
 import Foundation
 import LabHubCore
 import Observation
+import UIKit
 import WidgetKit
 
 @MainActor
@@ -17,6 +18,7 @@ final class AppModel {
     @ObservationIgnored private let config: [String: String]
     @ObservationIgnored private let tokenStore: any TokenStore
     @ObservationIgnored private let refresher: Refresher
+    @ObservationIgnored private let feedCache: AppGroupFeedCache
     @ObservationIgnored private let log: LabHubLog
     @ObservationIgnored private var started = false
     /// Refreshes can overlap (a pull while a tick runs). The one that started last wins, so an older
@@ -31,13 +33,66 @@ final class AppModel {
         self.config = config
         self.tokenStore = tokenStore
         self.log = log
+        let feedCache = AppGroupFeedCache(directory: directory, log: log)
+        self.feedCache = feedCache
         self.refresher = Refresher(transport: URLSessionFeedTransport(tokenStore: tokenStore, log: log),
-                                   store: AppGroupFeedCache(directory: directory, log: log),
+                                   store: feedCache,
                                    liveActivity: LiveActivityHost.planner,
                                    log: log)
         var initial = ScreenState.initial
         initial.cachePath = LabHubStores.cacheFileURL(directory: directory).path
         self.state = initial
+    }
+
+    /// A tap on Done or Skipped for the block the Moment names (see `mark(blockID:status:note:at:)`). Failed
+    /// doesn't come here: it opens the what-happened form, which sends the Failed event with its note.
+    func mark(_ status: TapStatus, at instant: Date = .now) {
+        guard case .inBlock(_, let blockID, _, _, _) = state.moment else { return }
+        mark(blockID: blockID, status: status, note: nil, at: instant)
+    }
+
+    /// Queues a tap and starts sending it. The send waits for the vault's run, so it runs in a `Task` with
+    /// background time (the phone is usually locked right after a tap); the buttons give way to a "Marked"
+    /// line at once. The what-happened form calls this for Failed, with the note.
+    func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now) {
+        if let existing = state.marked[blockID] {
+            // First tap wins. A note typed into the form for a block that already has a tap would vanish
+            // silently, so say so.
+            if note != nil { state.notice = "This block is already marked \(existing.rawValue), so your note was not sent." }
+            return
+        }
+        state.notice = nil
+        state.marked[blockID] = status
+        Task {
+            let result = await Self.withBackgroundTime("send tap") {
+                await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant)
+            }
+            if result == nil {
+                state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
+                state.notice = "Can't mark this block yet: today's plan isn't loaded. Pull down to refresh."
+            }
+            state.sendProblem = await EventQueueHost.shared.lastProblem
+        }
+    }
+
+    /// Sends what is waiting, if anything. Not awaited by refreshes: a send waits for the vault's run.
+    private func drainQueue() async {
+        guard await EventQueueHost.shared.pending > 0 else { return }
+        await Self.withBackgroundTime("send taps") { await EventQueueHost.shared.drain() }
+        state.sendProblem = await EventQueueHost.shared.lastProblem
+    }
+
+    /// Runs `work` with background time, so a send that has started can finish after the phone locks.
+    /// iOS ends the time after about 30 seconds; the vault's run can take longer, in which case the event stays
+    /// queued and the vault skips it if it is sent again (its Event-Id is already there).
+    private static func withBackgroundTime<T>(_ name: String, _ work: () async -> T) async -> T {
+        let handle = BackgroundTaskHandle()
+        handle.id = UIApplication.shared.beginBackgroundTask(withName: name) { [handle] in
+            MainActor.assumeIsolated { handle.end() }
+        }
+        let result = await work()
+        handle.end()
+        return result
     }
 
     /// Launch: check the config, copy the bundled token into the Keychain, then refresh. Once only.
@@ -48,6 +103,24 @@ final class AppModel {
         state.config = ScreenState.configRows(from: issues)
         // Before the first fetch, so the transport reads the token this build carries.
         _ = await TokenSync.sync(bundled: config[AppConfig.Key.githubToken.rawValue] ?? "", store: tokenStore, log: log)
+        // The screen's "waiting to be sent" count, and which blocks have a tap waiting (also after a restart),
+        // follow the queue; so does the notice for a tap the vault refused.
+        Task {
+            let queue = EventQueueHost.shared
+            for await count in await queue.pendingCounts() {
+                state.pendingEvents = count
+                for (blockID, status) in await queue.waitingMarks { state.marked[blockID] = status }
+                if count > 0, await queue.saveFailed {
+                    state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
+                }
+            }
+        }
+        Task {
+            for await blockID in await EventQueueHost.shared.drops() {
+                state.marked[blockID] = nil
+                state.notice = "The vault did not accept a tap. That block still shows as it is in the plan; the tap is kept and tried again when the app next opens, or when you tap the block again."
+            }
+        }
         await refresh(.appLaunch)
     }
 
@@ -55,6 +128,9 @@ final class AppModel {
         let ticket = nextTicket
         nextTicket += 1
         let outcome = await refresher.refresh(trigger: trigger, at: instant)
+        // Read before the guard and assigned together with the Moment below, with no suspension in between,
+        // so the card and the timeline always come from the same refresh.
+        let timeline = await timelineRows(at: instant)
         guard ticket > appliedTicket else { return }
         appliedTicket = ticket
 
@@ -62,18 +138,41 @@ final class AppModel {
         state.problem = Self.problem(after: outcome, trigger: trigger, previous: state.problem)
         state.cacheAge = outcome.cacheAge
         state.hasRefreshed = true
+        state.timeline = timeline
         // The widget keeps the schedule it last built until iOS asks again, so after a fetch tell it to
         // rebuild from the feed just cached. A clock tick fetches nothing, so it has nothing new to show.
         if trigger.fetchesFeed {
             WidgetCenter.shared.reloadAllTimelines()
             log.info(.widget, "asked the widget to reload after a \(trigger.rawValue) refresh")
         }
+        // Every refresh (launch, foreground, pull, feed push, and the minute tick) sends what is still waiting.
+        // Not awaited: a send waits for the vault's run.
+        Task { await drainQueue() }
         await LiveActivityHost.didRefresh(outcome, trigger: trigger)
+    }
+
+    /// The timeline from the cached feed. No cache, or one that doesn't decode, gives no rows: the Moment
+    /// card already says what is wrong. Never logs plan text.
+    private func timelineRows(at instant: Date) async -> [TimelineRow] {
+        guard let cached = try? await feedCache.load() else { return [] }
+        return (try? DayTimeline.rows(feedData: cached.body, at: instant, log: log)) ?? []
     }
 
     /// A fetch's answer replaces the last problem (none means it worked). A clock tick never fetches, so
     /// `nil` from it means "nothing new to say" and the last problem stays.
     static func problem(after outcome: RefreshOutcome, trigger: RefreshTrigger, previous: RefreshProblem?) -> RefreshProblem? {
         trigger.fetchesFeed ? outcome.problem : (outcome.problem ?? previous)
+    }
+}
+
+/// One background-task assignment, ended once. Main actor only.
+@MainActor
+private final class BackgroundTaskHandle {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

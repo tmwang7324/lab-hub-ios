@@ -14,9 +14,9 @@ struct LabHubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(state: model.state) {
+            RootView(state: model.state, refresh: {
                 await model.refresh(.pullToRefresh)
-            }
+            }, mark: { model.mark($0) }, openWhatHappened: { WhatHappenedRouter.shared.show(blockID: $0) })
             .whatHappenedSheet()
             .task { await model.start() }
             .task(id: scenePhase == .active) {

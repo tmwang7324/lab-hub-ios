@@ -1,4 +1,4 @@
-// The one screen: the Moment, the Config section and the cached feed's age and location.
+// The one screen: the Moment, today's timeline, the Config section and the cached feed's age and location.
 // Pull to refresh calls `refresh`. Nothing here ever shows the token.
 
 import LabHubCore
@@ -7,6 +7,9 @@ import SwiftUI
 struct RootView: View {
     let state: ScreenState
     let refresh: () async -> Void
+    /// Done or Skipped on the current block. Failed opens the what-happened form instead.
+    var mark: (TapStatus) -> Void = { _ in }
+    var openWhatHappened: (String) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
@@ -14,6 +17,15 @@ struct RootView: View {
                 Section("Now") {
                     if state.hasRefreshed {
                         MomentCard(moment: state.moment, problem: state.problem)
+                        BlockButtonsView(moment: state.moment, marked: state.marked, timeline: state.timeline, mark: mark, openWhatHappened: openWhatHappened)
+                        PendingTapsView(count: state.pendingEvents, problem: state.sendProblem, notice: state.notice)
+                    } else {
+                        ProgressView("Loading")
+                    }
+                }
+                Section("Today") {
+                    if state.hasRefreshed {
+                        DayTimelineView(rows: state.timeline)
                     } else {
                         ProgressView("Loading")
                     }
