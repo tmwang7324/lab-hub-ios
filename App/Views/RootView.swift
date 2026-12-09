@@ -1,4 +1,4 @@
-// The one screen: the Moment, the Config section and the cached feed's age and location.
+// The one screen: the Moment, today's timeline, the Config section and the cached feed's age and location.
 // Pull to refresh calls `refresh`. Nothing here ever shows the token.
 
 import LabHubCore
@@ -17,6 +17,9 @@ struct RootView: View {
                     } else {
                         ProgressView("Loading")
                     }
+                }
+                Section("Today") {
+                    TimelineView(rows: state.timeline)
                 }
                 Section("Config") {
                     ForEach(state.config) { row in

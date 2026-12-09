@@ -76,7 +76,7 @@ public enum Moment: Equatable, Sendable {
 
     /// The lock screen text for a block: its task, or "Busy" if it is private. Every Moment that names
     /// a block gets its text from here, so no path can skip the private rule.
-    private static func displayText(for block: Block) -> String {
+    static func displayText(for block: Block) -> String {
         block.isPrivate ? busyText : block.task
     }
 

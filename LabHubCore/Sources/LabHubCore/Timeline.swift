@@ -1,0 +1,65 @@
+// The timeline: every block of today's plan, in order, with the current block marked. See CONTEXT.md.
+
+import Foundation
+
+/// One line of the timeline. `text` is display text, so a private block holds `Moment.busyText` and
+/// never its task (the private rule lives in `Moment`, ADR 0003).
+public struct TimelineRow: Equatable, Sendable, Identifiable {
+    /// The same values the feed gives a block. A block the feed gives no status is `planned`.
+    public enum Status: String, Sendable {
+        case planned, done, failed, skipped, missed
+    }
+
+    public let blockID: String
+    public let start: Date
+    public let end: Date
+    public let text: String
+    public let status: Status
+    public let isBreak: Bool
+    /// `true` only for the work block the Moment names as current: never in a break, while waiting,
+    /// or when nothing is left.
+    public let isCurrent: Bool
+
+    public var id: String { blockID }
+}
+
+public enum DayTimeline {
+    /// The rows for the plan that is on today, in the plan's own order.
+    ///
+    /// "Today's plan" is the plan that holds the block the Moment names (current or next), so a plan
+    /// that runs past midnight stays the plan until the next one starts; with no such block it is the
+    /// plan dated today in New York, and with neither the result is empty. Throws if the feed can't be decoded.
+    public static func rows(feedData: Data, at instant: Date, log: LabHubLog = .shared) throws -> [TimelineRow] {
+        let feed = try Feed.decode(feedData, log: log)
+        let moment = Moment.resolve(feed: feed, at: instant, log: log)
+
+        var named: String?
+        var currentID: String?
+        switch moment {
+        case .inBlock(_, let id, _, _, _): (named, currentID) = (id, id)
+        case .inBreak(_, let id, _, _, _), .waiting(_, let id, _, _, _): (named, currentID) = (id, nil)
+        case .nothingLeft, .cantRefresh: (named, currentID) = (nil, nil)
+        }
+
+        let plan = feed.plans.first { plan in plan.blocks.contains { $0.id == named } }
+            ?? feed.plans.first { $0.date == newYorkDate(of: instant) }
+        guard let plan else {
+            log.info(.moment, "timeline at \(instant): no plan for the day")
+            return []
+        }
+        log.info(.moment, "timeline: \(plan.blocks.count) block(s) from the plan of \(plan.date)")
+        return plan.blocks.map { block in
+            TimelineRow(blockID: block.id, start: block.start, end: block.end,
+                        text: Moment.displayText(for: block),
+                        status: TimelineRow.Status(rawValue: block.status?.rawValue ?? "") ?? .planned,
+                        isBreak: block.kind == .break, isCurrent: block.id == currentID)
+        }
+    }
+
+    private static func newYorkDate(of instant: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let c = calendar.dateComponents([.year, .month, .day], from: instant)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}

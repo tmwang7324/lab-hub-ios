@@ -17,6 +17,7 @@ final class AppModel {
     @ObservationIgnored private let config: [String: String]
     @ObservationIgnored private let tokenStore: any TokenStore
     @ObservationIgnored private let refresher: Refresher
+    @ObservationIgnored private let feedCache: AppGroupFeedCache
     @ObservationIgnored private let log: LabHubLog
     @ObservationIgnored private var started = false
     /// Refreshes can overlap (a pull while a tick runs). The one that started last wins, so an older
@@ -31,8 +32,10 @@ final class AppModel {
         self.config = config
         self.tokenStore = tokenStore
         self.log = log
+        let feedCache = AppGroupFeedCache(directory: directory, log: log)
+        self.feedCache = feedCache
         self.refresher = Refresher(transport: URLSessionFeedTransport(tokenStore: tokenStore, log: log),
-                                   store: AppGroupFeedCache(directory: directory, log: log),
+                                   store: feedCache,
                                    liveActivity: LiveActivityHost.planner,
                                    log: log)
         var initial = ScreenState.initial
@@ -62,6 +65,7 @@ final class AppModel {
         state.problem = Self.problem(after: outcome, trigger: trigger, previous: state.problem)
         state.cacheAge = outcome.cacheAge
         state.hasRefreshed = true
+        state.timeline = await timelineRows(at: instant)
         // The widget keeps the schedule it last built until iOS asks again, so after a fetch tell it to
         // rebuild from the feed just cached. A clock tick fetches nothing, so it has nothing new to show.
         if trigger.fetchesFeed {
@@ -69,6 +73,13 @@ final class AppModel {
             log.info(.widget, "asked the widget to reload after a \(trigger.rawValue) refresh")
         }
         await LiveActivityHost.didRefresh(outcome, trigger: trigger)
+    }
+
+    /// The timeline from the cached feed. No cache, or one that doesn't decode, gives no rows: the Moment
+    /// card already says what is wrong. Never logs plan text.
+    private func timelineRows(at instant: Date) async -> [TimelineRow] {
+        guard let cached = try? await feedCache.load() else { return [] }
+        return (try? DayTimeline.rows(feedData: cached.body, at: instant, log: log)) ?? []
     }
 
     /// A fetch's answer replaces the last problem (none means it worked). A clock tick never fetches, so

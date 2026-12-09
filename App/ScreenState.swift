@@ -24,6 +24,8 @@ struct ScreenState: Equatable {
     var config: [ConfigRow]
     /// `false` until the first refresh has answered.
     var hasRefreshed: Bool
+    /// Every block of today's plan, the current one marked (`DayTimeline.rows`); empty with no cached plan.
+    var timeline: [TimelineRow] = []
 
     static let initial = ScreenState(moment: .cantRefresh, problem: nil, cacheAge: nil, cachePath: "", config: [], hasRefreshed: false)
 
