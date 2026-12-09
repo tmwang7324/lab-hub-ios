@@ -26,6 +26,10 @@ struct ScreenState: Equatable {
     var hasRefreshed: Bool
     /// Every block of today's plan, the current one marked (`DayTimeline.rows`); empty with no cached plan.
     var timeline: [TimelineRow] = []
+    /// How many taps the Event queue still has to send (`EventQueue.pendingCounts`).
+    var pendingEvents = 0
+    /// Blocks tapped Done or Skipped in this session, so the buttons give way to a "Marked" line.
+    var marked: [String: TapStatus] = [:]
 
     static let initial = ScreenState(moment: .cantRefresh, problem: nil, cacheAge: nil, cachePath: "", config: [], hasRefreshed: false)
 

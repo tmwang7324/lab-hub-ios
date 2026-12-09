@@ -43,6 +43,19 @@ final class AppModel {
         self.state = initial
     }
 
+    /// A tap on Done or Skipped for the block the Moment names: queue the event and start sending. The send
+    /// waits for the vault's run, so it runs in a `Task`; the buttons give way to a "Marked" line at once.
+    /// Failed doesn't come here: it opens the what-happened form, which sends the Failed event.
+    func mark(_ status: TapStatus, at instant: Date = .now) {
+        guard case .inBlock(_, let blockID, _, _, _) = state.moment, state.marked[blockID] == nil else { return }
+        state.marked[blockID] = status
+        Task {
+            if await EventQueueHost.mark(blockID: blockID, status: status, at: instant) == false {
+                state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
+            }
+        }
+    }
+
     /// Launch: check the config, copy the bundled token into the Keychain, then refresh. Once only.
     func start() async {
         guard !started else { return }
@@ -51,6 +64,10 @@ final class AppModel {
         state.config = ScreenState.configRows(from: issues)
         // Before the first fetch, so the transport reads the token this build carries.
         _ = await TokenSync.sync(bundled: config[AppConfig.Key.githubToken.rawValue] ?? "", store: tokenStore, log: log)
+        // The screen's "waiting to be sent" count follows the queue.
+        Task {
+            for await count in await EventQueueHost.shared.pendingCounts() { state.pendingEvents = count }
+        }
         await refresh(.appLaunch)
     }
 
@@ -74,6 +91,11 @@ final class AppModel {
         if trigger.fetchesFeed {
             WidgetCenter.shared.reloadAllTimelines()
             log.info(.widget, "asked the widget to reload after a \(trigger.rawValue) refresh")
+        }
+        // Launch, foreground and a pull send what is still waiting. A clock tick fetches nothing and sends nothing.
+        // Not awaited: a send waits for the vault's run.
+        if trigger.fetchesFeed {
+            Task { await EventQueueHost.shared.drain() }
         }
         await LiveActivityHost.didRefresh(outcome, trigger: trigger)
     }

@@ -7,6 +7,9 @@ import SwiftUI
 struct RootView: View {
     let state: ScreenState
     let refresh: () async -> Void
+    /// Done or Skipped on the current block. Failed opens the what-happened form instead.
+    var mark: (TapStatus) -> Void = { _ in }
+    var openWhatHappened: (String) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
@@ -14,6 +17,8 @@ struct RootView: View {
                 Section("Now") {
                     if state.hasRefreshed {
                         MomentCard(moment: state.moment, problem: state.problem)
+                        BlockButtonsView(moment: state.moment, marked: state.marked, mark: mark, openWhatHappened: openWhatHappened)
+                        PendingTapsView(count: state.pendingEvents)
                     } else {
                         ProgressView("Loading")
                     }
