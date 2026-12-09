@@ -203,3 +203,60 @@ struct FakesTests {
         #expect(store.calls.isEmpty)
     }
 }
+
+@Suite("Contract: block events")
+struct BlockEventContractTests {
+    private let event = BlockEvent(
+        eventID: UUID(uuidString: "12345678-1234-1234-1234-123456789ABC")!,
+        blockID: "2026-11-20#1", taskText: "Task 1", status: .failed,
+        tappedAt: ny("2026-11-20 09:00"), note: "Example note")
+
+    @Test("events round trip with and without a note for each status")
+    func roundTrip() throws {
+        for status in [TapStatus.done, .failed, .skipped] {
+            for note in [nil, "Example note"] as [String?] {
+                let value = BlockEvent(eventID: event.eventID, blockID: event.blockID, taskText: event.taskText,
+                                       status: status, tappedAt: event.tappedAt, note: note)
+                let data = try JSONEncoder().encode(value)
+                #expect(try JSONDecoder().decode(BlockEvent.self, from: data) == value)
+            }
+        }
+    }
+
+    @Test("tap time is ISO 8601 regardless of the encoder strategy")
+    func datesAreISO8601() throws {
+        for strategy in [JSONEncoder.DateEncodingStrategy.deferredToDate, .secondsSince1970, .iso8601] {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = strategy
+            let object = try #require(try JSONSerialization.jsonObject(with: encoder.encode(event)) as? [String: Any])
+            #expect(object["tappedAt"] as? String == "2026-11-20T14:00:00Z")
+        }
+    }
+
+    @Test("sender records attempts in order, including failures, and resets its calls")
+    func sender() async throws {
+        let sender = FakeBlockEventSender(script: [.failure(FakeError.offline), .success(())])
+        let next = BlockEvent(eventID: UUID(), blockID: "2026-11-20#2", taskText: "Task 2",
+                              status: .done, tappedAt: event.tappedAt, note: nil)
+        await #expect(throws: FakeError.offline) { try await sender.send(event) }
+        try await sender.send(next)
+        #expect(sender.sentEvents == [event, next])
+        await #expect(throws: FakeError.scriptExhausted) { try await sender.send(event) }
+        sender.reset()
+        #expect(sender.sentEvents.isEmpty)
+    }
+
+    @Test("store records calls and retains the saved queue when saving fails")
+    func store() throws {
+        let store = FakeBlockEventStore()
+        #expect(try store.load().isEmpty)
+        try store.save([event])
+        store.saveError = FakeError.diskFull
+        #expect(throws: FakeError.diskFull) { try store.save([]) }
+        #expect(try store.load() == [event])
+        #expect(store.calls == [.load, .save([event]), .save([]), .load])
+        store.reset()
+        #expect(store.calls.isEmpty)
+        #expect(store.stored == [event])
+    }
+}
