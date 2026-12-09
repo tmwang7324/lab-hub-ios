@@ -55,7 +55,12 @@ final class AppModel {
     /// background time (the phone is usually locked right after a tap); the buttons give way to a "Marked"
     /// line at once. The what-happened form calls this for Failed, with the note.
     func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now) {
-        guard state.marked[blockID] == nil else { return }
+        if let existing = state.marked[blockID] {
+            // First tap wins. A note typed into the form for a block that already has a tap would vanish
+            // silently, so say so.
+            if note != nil { state.notice = "This block is already marked \(existing.rawValue), so your note was not sent." }
+            return
+        }
         state.notice = nil
         state.marked[blockID] = status
         Task {

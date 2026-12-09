@@ -30,11 +30,11 @@ Codex review: off until the watcher labels a PR (PR 34 was never labeled)
 |---|---|---|---|
 | #27 Mark a block from the app | `Sources/LabHubCore/{EventQueue,AppGroupEventStore,GitHubDispatchSender}.swift` + tests, `App/Views/BlockButtonsView.swift` (also `BlockLookup.swift`, `Shared/EventQueueHost.swift` added by the orchestrator) | #32, #25 | built, 405 tests + build pass on the Mac before the review fixes |
 
-### Layer 2 (fixed point: )
+### Layer 2 (fixed point: 32aa1c8)
 | Ticket | Owns | Blocked by | Status |
 |---|---|---|---|
-| #29 Live Activity buttons Done, Failed, Skipped | `Shared/Intents/LiveActivityIntents.swift`, `Widget/LiveActivity/**` | #27 | todo |
-| #30 What-happened note to the journal | `App/LiveActivity/WhatHappenedView.swift`; vault `log_block.py` journal part + tests (main session) | #27, #25 | todo |
+| #29 Live Activity buttons Done, Failed, Skipped | `Shared/Intents/LiveActivityIntents.swift`, `Widget/LiveActivity/**` | #27 | built (416 tests + unsigned build pass on the Mac at 32aa1c8) |
+| #30 What-happened note to the journal | `App/LiveActivity/WhatHappenedView.swift`; vault `log_block.py` journal part + tests (main session) | #27, #25 | built (vault: Obsidian-Notes PR 6, 127 tests; app: form submits a Failed event) |
 
 Paths without a prefix are under `LabHubCore/`.
 
@@ -68,3 +68,11 @@ Paths without a prefix are under `LabHubCore/`.
 | S8, S9 | fixed | Newest-only count stream; notice when a tap can't be queued |
 | S10, S11 | left | Corrupt-file `.bak` and a monotonic clock: nits; revisit if either bites |
 | P6 | recorded | CODEBASE says `send` returns after a successful run, not at the 204 |
+
+### Layer 2 (Standards + Spec read by the orchestrator inline, no subagents, Codex off; report `code review/2026-12-09-block-buttons-layer-2.md`)
+| IDs | Choice | Reason |
+|---|---|---|
+| S1 (a note for a block that already has a tap vanishes) | fixed | `AppModel.mark` shows a notice when the form's note meets an existing tap; first tap still wins |
+| S2 (intent send limit has no unit test) | left | `markFromIntent` lives in `Shared/` (app process, needs the App Group); the queue half (`enqueue`) is tested, the race is a 10-line stream; check on the phone |
+| S3 (Live Activity tap on a block missing from the cache does nothing) | left | Logged by block id; the activity redraws from the same feed, so this is a stale-cache edge |
+| P1 (acceptance: three buttons, Failed opens the form, note goes word for word) | met | Done, Failed, Skipped; `WhatHappenedNote.normalized` keeps text unchanged; vault appends it under the day's journal (PR 6) |
