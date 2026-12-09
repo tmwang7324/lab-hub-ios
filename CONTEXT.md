@@ -79,13 +79,5 @@ The phone's first-in-first-out list of block events not yet accepted by the vaul
 _Avoid_: outbox, backlog
 
 **What-happened note**:
-Free text you write about a block after tapping Failed. An empty note only marks the block; a non-empty one also asks for a replan.
-_Avoid_: reflection (that is the end-of-block "How did it go?" flow), comment
-
-**Replan**:
-A change to the blocks of today's plan that have not started yet, made from a what-happened note. It never touches a block that has started or its status.
-_Avoid_: reschedule, re-plan, edit
-
-**Plan change**:
-One line of what a replan did to a block: new, moved, shrunk or removed, with the block before and after.
-_Avoid_: diff, edit
+Free text you write about a block after tapping Failed. It is saved word for word in that day's journal under the block's time and task; it never changes the plan.
+_Avoid_: reflection (that is the end-of-block "How did it go?" flow), comment, log
