@@ -35,9 +35,10 @@ public actor EventQueue {
         self.sender = sender
         self.log = log
         do {
-            events = try store.load()
+            let loaded = try store.load()
+            events = loaded
             storeUnread = false
-            if !events.isEmpty { log.info(.activity, "event queue loaded \(events.count) waiting event(s)") }
+            if !loaded.isEmpty { log.info(.activity, "event queue loaded \(loaded.count) waiting event(s)") }
         } catch {
             events = []
             storeUnread = true
