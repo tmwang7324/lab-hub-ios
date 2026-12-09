@@ -270,30 +270,65 @@ public actor LiveActivityPlanner {
     private var suppressed = false
     /// A launch or foreground has seen the current dismissal, so it no longer counts as a new swipe.
     private var dismissalAcknowledged = false
+    /// Per-block dismissal (ADR 0006). With no `resolveBlock` the planner keeps the older activity-wide rule.
+    private let resolveBlock: (@Sendable (LiveActivityContentState) -> ResolvedBlock?)?
+    private let dismissals: (any DismissalStore)?
+    private var dismissed: [BlockIdentity] = []
+    private var dismissalsLoaded = false
+    private var lastShown: ResolvedBlock?
 
     public init(controller: any LiveActivityController, swipeReportable: Bool = false,
-                startedAt: Date? = nil, log: LabHubLog = .shared) {
+                startedAt: Date? = nil, dismissals: (any DismissalStore)? = nil,
+                resolveBlock: (@Sendable (LiveActivityContentState) -> ResolvedBlock?)? = nil,
+                log: LabHubLog = .shared) {
         self.controller = controller
         self.swipeReportable = swipeReportable
         self.startedAt = startedAt
+        self.dismissals = dismissals
+        self.resolveBlock = resolveBlock
         self.log = log
+    }
+
+    private func loadDismissals() {
+        guard !dismissalsLoaded, let dismissals else { return }
+        do {
+            dismissed = try dismissals.load()
+            dismissalsLoaded = true
+        } catch {
+            log.error(.activity, "dismissals unreadable (\(type(of: error)))")
+        }
+    }
+
+    private func remember(_ block: ResolvedBlock) {
+        guard !BlockDismissal.isDismissed(block, in: dismissed) else { return }
+        dismissed.append(block.identity)
+        do { try dismissals?.save(dismissed) } catch { log.error(.activity, "dismissal not saved (\(type(of: error)))") }
     }
 
     public func plan(moment: Moment, nextKind: LiveActivityContentState.Kind = .work,
                      trigger: RefreshTrigger, at instant: Date) async -> LiveActivityOutcome {
-        if LiveActivityPlan.clearsSwipe(trigger) { suppressed = false }
+        loadDismissals()
+        let perBlock = resolveBlock != nil
+        if !perBlock, LiveActivityPlan.clearsSwipe(trigger) { suppressed = false }
         let status = await controller.status()
+        let candidate = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant).flatMap { resolveBlock?($0) }
         switch status {
         case .dismissed:
-            if LiveActivityPlan.clearsSwipe(trigger) {
+            if perBlock {
+                // A swipe hides the block that was showing, not the activity: it stays hidden after a
+                // restart, and the next block gets its own tracker.
+                if !dismissalAcknowledged, let hidden = lastShown ?? candidate { remember(hidden) }
+                dismissalAcknowledged = true
+            } else if LiveActivityPlan.clearsSwipe(trigger) {
                 dismissalAcknowledged = true
             } else if !dismissalAcknowledged {
                 suppressed = true
             }
             startedAt = nil
-        case .active:
+        case .active(let current):
             suppressed = false
             dismissalAcknowledged = false
+            lastShown = resolveBlock?(current)
         case .none:
             startedAt = nil
             dismissalAcknowledged = false
@@ -306,8 +341,13 @@ public actor LiveActivityPlanner {
             log.info(.activity, "holding \(current.blockID) through the gap: the next block takes over")
             content = current
         }
+        let candidateDismissed = candidate.map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false
+        // A dismissal stays effective through a gap: a waiting tracker doesn't start until the block does.
+        let gapHidden = perBlock && content?.phase == .waiting
+            && dismissed.contains { $0.planDate == candidate?.identity.planDate }
+        let hidden = perBlock ? (candidateDismissed || gapHidden) : suppressed
         let step = LiveActivityPlan.decide(content: content, status: status,
-                                           mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: suppressed)
+                                           mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: hidden)
         var action = LiveActivityOutcome.Action.unchanged
         var running: Bool = { if case .active = status { true } else { false } }()
 
@@ -345,12 +385,13 @@ public actor LiveActivityPlanner {
             log.debug(.activity, "no change")
         }
 
-        let activity: LiveActivityPhoneState.Activity = running ? .running : (suppressed ? .dismissed : .none)
+        let activity: LiveActivityPhoneState.Activity = running ? .running : (hidden ? .dismissed : .none)
         return LiveActivityOutcome(
             content: content,
             action: action,
             showsButtons: content.map(LiveActivityPlan.showsButtons(for:)) ?? false,
             phoneState: LiveActivityPhoneState(activity: activity, startedAt: running ? startedAt : nil,
-                                               swipeReportable: swipeReportable))
+                                               swipeReportable: swipeReportable,
+                                               dismissedBlock: (!running && perBlock && hidden) ? candidate?.identity : nil))
     }
 }
