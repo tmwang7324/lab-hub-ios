@@ -67,7 +67,7 @@ _Avoid_: done for today, no plan today
 ### Writing back from the phone
 
 **Block button**:
-One of Done, Failed or Skipped on the Live Activity's current work block. Failed also opens the what-happened note.
+Done, Failed or Skipped on a work block, tapped on the Live Activity or in the app; both behave the same. Failed also opens the what-happened note.
 _Avoid_: action, tab, intent
 
 **Block event**:
