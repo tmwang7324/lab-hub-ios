@@ -316,3 +316,41 @@ final class FakeBlockEventStore: BlockEventStore, @unchecked Sendable {
         }
     }
 }
+
+
+final class FakeDismissalStore: DismissalStore, @unchecked Sendable {
+    enum Call: Equatable { case load, save([BlockIdentity]) }
+    private struct State {
+        var blocks: [BlockIdentity]
+        var calls: [Call] = []
+        var loadError: Error?
+        var saveError: Error?
+    }
+    private let state: OSAllocatedUnfairLock<State>
+    init(blocks: [BlockIdentity] = []) { state = OSAllocatedUnfairLock(initialState: State(blocks: blocks)) }
+    var calls: [Call] { state.withLock { $0.calls } }
+    var stored: [BlockIdentity] { state.withLock { $0.blocks } }
+    var loadError: Error? {
+        get { state.withLock { $0.loadError } }
+        set { state.withLock { $0.loadError = newValue } }
+    }
+    var saveError: Error? {
+        get { state.withLock { $0.saveError } }
+        set { state.withLock { $0.saveError = newValue } }
+    }
+    func reset() { state.withLock { $0.calls = [] } }
+    func load() throws -> [BlockIdentity] {
+        try state.withLock {
+            $0.calls.append(.load)
+            if let error = $0.loadError { throw error }
+            return $0.blocks
+        }
+    }
+    func save(_ blocks: [BlockIdentity]) throws {
+        try state.withLock {
+            $0.calls.append(.save(blocks))
+            if let error = $0.saveError { throw error }
+            $0.blocks = blocks
+        }
+    }
+}
