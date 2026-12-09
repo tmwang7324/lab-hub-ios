@@ -5,7 +5,7 @@ Batch start SHA: 2620c99 (main before the Codex contract PR 34 merged)
 Status: running
 Tests by: claude (Codex wrote and Mac-tested only the #32 contract, PR 34; no tests-first PR for the other tickets)
 Batch PR: this branch's PR (claude/project-thread-vyikog)
-Codex review: off until the watcher labels a PR (PR 34 was never labeled)
+Codex review: ran once on PR 35 at ccb17bd (posted as a PR comment, 2 findings, both P1); see the log below
 
 ## Rules for this batch
 
@@ -76,3 +76,9 @@ Paths without a prefix are under `LabHubCore/`.
 | S2 (intent send limit has no unit test) | left | `markFromIntent` lives in `Shared/` (app process, needs the App Group); the queue half (`enqueue`) is tested, the race is a 10-line stream; check on the phone |
 | S3 (Live Activity tap on a block missing from the cache does nothing) | left | Logged by block id; the activity redraws from the same feed, so this is a stale-cache edge |
 | P1 (acceptance: three buttons, Failed opens the form, note goes word for word) | met | Done, Failed, Skipped; `WhatHappenedNote.normalized` keeps text unchanged; vault appends it under the day's journal (PR 6) |
+
+### Codex adversarial review of PR 35 at ccb17bd (X1, X2; no council, reconciled by the orchestrator)
+| IDs | Choice | Reason |
+|---|---|---|
+| X1 (a failed store write counts as a queued tap) | fixed | Verified in the code: `persist()` only logged, `enqueue` returned `true`. `enqueue` now returns `EnqueueResult` (`.saved`, `.duplicate`, `.notSaved`); `saveFailed` is set while the store can't save, and the screen shows a notice while events wait. Tests: failed save, unreadable store. Left: the Live Activity itself shows nothing (no place for an error); the notice appears in the app. |
+| X2 (a generic `failure` conclusion erases a valid event after three tries) | fixed (changes the layer 1 decision) | Agreed: a failed run can be checkout, push or runner trouble. A third refusal now holds the event back instead of deleting it: it stays in the store, leaves the waiting count, and is retried after a restart or replaced by a new tap on its block. Tests: held back, restart retry (note kept), replacement. |

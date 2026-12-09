@@ -90,7 +90,7 @@ struct EventQueueTests {
     func enqueueDoesNotSend() async {
         let (queue, sender, store) = makeQueue(script: [.success(())])
         let queued = await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00"))
-        #expect(queued)
+        #expect(queued == .saved)
         #expect(sender.sentEvents.isEmpty)
         #expect(store.stored.map(\.blockID) == ["2026-11-20#1"])
         #expect(await queue.pending == 1)
@@ -102,8 +102,8 @@ struct EventQueueTests {
     @Test("enqueue on a block that already has a tap waiting queues nothing and says so")
     func enqueueDuplicate() async {
         let (queue, _, store) = makeQueue()
-        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00")))
-        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .failed, note: "Example", at: ny("2026-11-20 10:01")) == false)
+        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00")) == .saved)
+        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .failed, note: "Example", at: ny("2026-11-20 10:01")) == .duplicate)
         #expect(store.stored.map(\.status) == [.done])
     }
 
@@ -115,8 +115,9 @@ struct EventQueueTests {
         await queue.drain()
         await queue.drain()
         #expect(await drops.next() == "2026-11-20#1")
-        #expect(await queue.pending == 0)
+        #expect(await queue.pending == 0)  // held back: not waiting to be sent any more
         #expect(await queue.waitingMarks.isEmpty)
+        #expect(await queue.heldBack == 1)
     }
 
     @Test("lastProblem says why the queue is holding events, and clears when a send works")
@@ -205,16 +206,45 @@ struct EventQueueTests {
         #expect(store.stored.count == 1)
     }
 
-    @Test("a send that is refused three times is dropped, so one bad event can't block the rest")
-    func refusedEventIsDropped() async {
+    @Test("a send that is refused three times is held back, so one bad event can't block the rest, and it is not erased")
+    func refusedEventIsHeldBack() async {
         let (queue, sender, store) = makeQueue(script: [.failure(Refused()), .failure(Refused()), .failure(Refused()), .success(())])
         await tap(queue, "2026-11-20#1")
         await queue.drain()
         #expect(await queue.pending == 1)
-        await tap(queue, "2026-11-20#2")  // drains: the first is refused a third time and dropped, then #2 is sent
-        #expect(await queue.dropped == 1)
+        await tap(queue, "2026-11-20#2")  // drains: the first is refused a third time and held back, then #2 is sent
+        #expect(await queue.heldBack == 1)
         #expect(await queue.pending == 0)
         #expect(sender.sentEvents.map(\.blockID) == ["2026-11-20#1", "2026-11-20#1", "2026-11-20#1", "2026-11-20#2"])
+        #expect(store.stored.map(\.blockID) == ["2026-11-20#1"], "the refused event stays in the store: a refusal can be an outage, not a verdict")
+    }
+
+    @Test("three failed runs during an outage lose nothing: after a restart the event is sent")
+    func heldBackEventIsRetriedAfterARestart() async {
+        let store = FakeBlockEventStore()
+        let (queue, _, _) = makeQueue(script: [.failure(Refused()), .failure(Refused()), .failure(Refused())], store: store)
+        await tap(queue, "2026-11-20#1", .failed, note: "Example note")
+        await queue.drain()
+        await queue.drain()
+        #expect(await queue.heldBack == 1)
+        let (restarted, sender, _) = makeQueue(script: [.success(())], store: store)  // the app reopens: a new queue reads the store
+        #expect(await restarted.pending == 1)
+        await restarted.drain()
+        #expect(sender.sentEvents.map(\.blockID) == ["2026-11-20#1"])
+        #expect(sender.sentEvents.first?.note == "Example note")
+        #expect(await restarted.pending == 0)
+    }
+
+    @Test("a new tap on a block whose event is held back replaces it")
+    func newTapReplacesAHeldBackEvent() async {
+        let (queue, sender, store) = makeQueue(script: [.failure(Refused()), .failure(Refused()), .failure(Refused()), .success(())])
+        await tap(queue, "2026-11-20#1", .done)
+        await queue.drain()
+        await queue.drain()
+        #expect(await queue.heldBack == 1)
+        await tap(queue, "2026-11-20#1", .skipped)
+        #expect(sender.sentEvents.last?.status == .skipped)
+        #expect(await queue.heldBack == 0)
         #expect(store.stored.isEmpty)
     }
 
@@ -227,14 +257,27 @@ struct EventQueueTests {
         #expect(await queue.dropped == 0)
     }
 
-    @Test("a store that fails to save keeps the event in memory and still sends it")
+    @Test("a store that fails to save keeps the event in memory, still sends it, and tells the caller it was not saved")
     func saveFailureKeepsTheEvent() async {
         let store = FakeBlockEventStore()
         store.saveError = FakeError.diskFull
         let (queue, sender, _) = makeQueue(script: [.success(())], store: store)
-        await tap(queue, "2026-11-20#1")
+        let result = await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00"))
+        #expect(result == .notSaved)
+        #expect(await queue.saveFailed)
+        #expect(await queue.pending == 1)
+        await queue.drain()
         #expect(sender.sentEvents.count == 1)
         #expect(await queue.pending == 0)
+    }
+
+    @Test("a tap added while the stored list is unreadable is reported as not saved")
+    func unreadableStoreReportsNotSaved() async {
+        let store = FakeBlockEventStore()
+        store.loadError = FakeError.diskFull
+        let (queue, _, _) = makeQueue(store: store)
+        let result = await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .done, note: nil, at: ny("2026-11-20 10:00"))
+        #expect(result == .notSaved)
     }
 
     @Test("a store that can't be read at first is not overwritten, and its events come back when it can")

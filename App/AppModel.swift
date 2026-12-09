@@ -64,10 +64,10 @@ final class AppModel {
         state.notice = nil
         state.marked[blockID] = status
         Task {
-            let queued = await Self.withBackgroundTime("send tap") {
+            let result = await Self.withBackgroundTime("send tap") {
                 await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant)
             }
-            if !queued {
+            if result == nil {
                 state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
                 state.notice = "Can't mark this block yet: today's plan isn't loaded. Pull down to refresh."
             }
@@ -110,12 +110,15 @@ final class AppModel {
             for await count in await queue.pendingCounts() {
                 state.pendingEvents = count
                 for (blockID, status) in await queue.waitingMarks { state.marked[blockID] = status }
+                if count > 0, await queue.saveFailed {
+                    state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
+                }
             }
         }
         Task {
             for await blockID in await EventQueueHost.shared.drops() {
                 state.marked[blockID] = nil
-                state.notice = "The vault did not accept a tap. That block still shows as it is in the plan."
+                state.notice = "The vault did not accept a tap. That block still shows as it is in the plan; the tap is kept and tried again when the app next opens, or when you tap the block again."
             }
         }
         await refresh(.appLaunch)

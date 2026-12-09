@@ -7,8 +7,10 @@
 import Foundation
 
 /// What a sender throws when the vault itself refused an event (its run failed, or GitHub rejected the
-/// inputs), as opposed to a network failure or a timeout. The queue gives up on an event that is refused
-/// `EventQueue.maxRefusals` times, so one bad event can't hold back every later one.
+/// inputs), as opposed to a network failure or a timeout. A failed run can also be an outage (checkout, push
+/// or runner trouble), so a refusal is never a verdict: the queue holds an event that is refused
+/// `EventQueue.maxRefusals` times back, so one bad event can't hold up every later one, but it keeps the
+/// event, and tries it again when the app next starts.
 public protocol RejectedEventError: Error {}
 
 /// Why the queue is holding events, in a word the screen can explain. Never carries text from an event.
@@ -24,8 +26,19 @@ public enum SendProblem: Equatable, Sendable {
     case vault
 }
 
+/// What `EventQueue.enqueue` did with a tap.
+public enum EnqueueResult: Equatable, Sendable {
+    /// Queued and saved to the store.
+    case saved
+    /// The block already has a tap waiting (the first tap wins): nothing was queued.
+    case duplicate
+    /// Queued in memory and it will be sent, but the store couldn't save it (disk full, protected data, an
+    /// unreadable list), so the app closing before the send lands loses it. The caller should say so.
+    case notSaved
+}
+
 public actor EventQueue {
-    /// How many times a refused event is tried before it is dropped.
+    /// How many times a refused event is tried before it is held back.
     public static let maxRefusals = 3
 
     private let store: any BlockEventStore
@@ -37,12 +50,22 @@ public actor EventQueue {
     /// neither saves (that would overwrite the stored events) nor sends (that could overtake them).
     private var storeUnread: Bool
     private var refusals: [UUID: Int] = [:]
+    /// Events refused `maxRefusals` times. They stay in `events` and in the store, but `drain` skips them and
+    /// they don't count as waiting. Only in memory, so a restart gives each another set of tries.
+    private var heldBackIDs: Set<UUID> = []
     private var draining = false
     private var watchers: [UUID: AsyncStream<Int>.Continuation] = [:]
     private var dropWatchers: [UUID: AsyncStream<String>.Continuation] = [:]
 
-    /// Events given up on after `maxRefusals` refused sends, since the queue was created.
+    /// Events held back after `maxRefusals` refused sends, since the queue was created.
     public private(set) var dropped = 0
+
+    /// Events held back now: still saved, not being sent until the app restarts or the block is tapped again.
+    public var heldBack: Int { events.filter { heldBackIDs.contains($0.eventID) }.count }
+
+    /// The last save to the store failed, so what is waiting exists in memory only. Clears at the next save
+    /// that works. The screen says so while events are waiting.
+    public private(set) var saveFailed = false
 
     /// Why the last send failed, or `nil` when the last send worked (or none has run).
     public private(set) var lastProblem: SendProblem?
@@ -63,13 +86,15 @@ public actor EventQueue {
         }
     }
 
-    /// How many events are waiting to be sent.
-    public var pending: Int { events.count }
+    /// How many events are waiting to be sent (not counting the ones held back).
+    public var pending: Int { active.count }
+
+    private var active: [BlockEvent] { events.filter { !heldBackIDs.contains($0.eventID) } }
 
     /// The waiting taps by block, so the screen can show "Marked" for a block whose tap hasn't landed yet,
     /// also after a restart. Only Done and Skipped are ever queued from the app buttons; Failed arrives with its note.
     public var waitingMarks: [String: TapStatus] {
-        Dictionary(events.map { ($0.blockID, $0.status) }, uniquingKeysWith: { _, later in later })
+        Dictionary(active.map { ($0.blockID, $0.status) }, uniquingKeysWith: { _, later in later })
     }
 
     /// The one entry point for a tap, used by the app and by the Live Activity's buttons: build the event
@@ -77,27 +102,36 @@ public actor EventQueue {
     ///
     /// A block that already has a tap waiting is not tapped twice: the first tap wins, and the new one is
     /// ignored (the vault would otherwise apply both and keep the later Actual end, story 12).
-    public func markBlock(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async {
-        await enqueue(blockID: blockID, taskText: taskText, status: status, note: note, at: at)
+    @discardableResult
+    public func markBlock(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async -> EnqueueResult {
+        let result = await enqueue(blockID: blockID, taskText: taskText, status: status, note: note, at: at)
         await drain()
+        return result
     }
 
     /// Queues and saves a tap without sending it. A caller that must not lose the tap if its process ends
-    /// soon (the Live Activity's intents) queues first, then sends with a time limit. Returns `false` when the
-    /// block already has a tap waiting (the first tap wins), queuing nothing.
+    /// soon (the Live Activity's intents) queues first, then sends with a time limit. `.duplicate` means the
+    /// block already has a tap waiting (the first tap wins), so nothing was queued. `.notSaved` means the tap
+    /// is queued in memory only (see `EnqueueResult`). A new tap on a block whose event is held back replaces
+    /// that event: the person has answered again.
     @discardableResult
-    public func enqueue(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async -> Bool {
+    public func enqueue(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async -> EnqueueResult {
         reloadIfNeeded()
-        if events.contains(where: { $0.blockID == blockID }) {
+        if active.contains(where: { $0.blockID == blockID }) {
             log.info(.activity, "block \(blockID) already has a tap waiting; ignoring this one")
-            return false
+            return .duplicate
+        }
+        for old in events where old.blockID == blockID && heldBackIDs.contains(old.eventID) {
+            heldBackIDs.remove(old.eventID)
+            events.removeAll { $0.eventID == old.eventID }
+            log.info(.activity, "new tap on block \(blockID) replaces the event that was held back")
         }
         let event = BlockEvent(eventID: UUID(), blockID: blockID, taskText: taskText, status: status, tappedAt: at, note: note)
         events.append(event)
-        persist()
+        let saved = persist()
         publish()
-        log.info(.activity, "block \(blockID) marked \(status.rawValue); \(events.count) waiting")
-        return true
+        log.info(.activity, "block \(blockID) marked \(status.rawValue); \(active.count) waiting")
+        return saved ? .saved : .notSaved
     }
 
     /// Sends waiting events first in, first out, one at a time. Stops at the first failure and keeps that
@@ -109,30 +143,31 @@ public actor EventQueue {
         draining = true
         defer { draining = false }
 
-        while let event = events.first {
+        while let event = active.first {
             do {
                 try await sender.send(event)
             } catch {
                 if error is RejectedEventError {
                     let count = (refusals[event.eventID] ?? 0) + 1
                     if count >= Self.maxRefusals {
-                        log.error(.activity, "event for block \(event.blockID) was refused \(count) times; dropping it")
+                        log.error(.activity, "event for block \(event.blockID) was refused \(count) times; holding it back until the app restarts")
                         refusals[event.eventID] = nil
+                        heldBackIDs.insert(event.eventID)
                         dropped += 1
-                        remove(event)
+                        publish()
                         for continuation in dropWatchers.values { continuation.yield(event.blockID) }
                         continue
                     }
                     refusals[event.eventID] = count
                 }
                 lastProblem = Self.problem(for: error)
-                log.warning(.activity, "event for block \(event.blockID) not sent (\(type(of: error))); \(events.count) waiting")
+                log.warning(.activity, "event for block \(event.blockID) not sent (\(type(of: error))); \(active.count) waiting")
                 return
             }
             refusals[event.eventID] = nil
             lastProblem = nil
             remove(event)
-            log.info(.activity, "event for block \(event.blockID) sent; \(events.count) waiting")
+            log.info(.activity, "event for block \(event.blockID) sent; \(active.count) waiting")
         }
     }
 
@@ -144,11 +179,11 @@ public actor EventQueue {
         continuation.onTermination = { [weak self] _ in
             Task { await self?.stopWatching(id) }
         }
-        continuation.yield(events.count)
+        continuation.yield(active.count)
         return stream
     }
 
-    /// The block id of each event the queue gives up on (refused `maxRefusals` times), as it happens, so the
+    /// The block id of each event the queue holds back (refused `maxRefusals` times), as it happens, so the
     /// screen can say a tap was not accepted instead of showing "Marked" forever.
     public func drops() -> AsyncStream<String> {
         let id = UUID()
@@ -180,7 +215,7 @@ public actor EventQueue {
     }
 
     private func publish() {
-        for continuation in watchers.values { continuation.yield(events.count) }
+        for continuation in watchers.values { continuation.yield(active.count) }
     }
 
     private func remove(_ event: BlockEvent) {
@@ -189,13 +224,19 @@ public actor EventQueue {
         publish()
     }
 
-    private func persist() {
-        guard !storeUnread else { return }
+    /// Saves the list. `false` when it couldn't, in which case the events stay in memory and are sent; only
+    /// the app closing before they land would lose them.
+    @discardableResult
+    private func persist() -> Bool {
+        guard !storeUnread else { saveFailed = true; return false }
         do {
             try store.save(events)
+            saveFailed = false
+            return true
         } catch {
-            // The events stay in memory and are sent; only a restart before they land would lose them.
+            saveFailed = true
             log.error(.activity, "event queue could not save \(events.count) event(s) (\(type(of: error)))")
+            return false
         }
     }
 

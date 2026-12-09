@@ -16,14 +16,14 @@ enum EventQueueHost {
     }()
 
     /// Marks a block: finds its real task text in the cached feed, then queues the event and starts sending.
-    /// Returns `false`, queuing nothing, when the cache holds no such block (a tap on a plan that isn't there).
+    /// Returns `nil`, queuing nothing, when the cache holds no such block (a tap on a plan that isn't there),
+    /// otherwise what the queue did (`.notSaved` means the tap can be lost if the app closes before it lands).
     /// The call returns when the queue has finished sending what it can, which can take minutes (it waits for
     /// the vault's run), so callers that must not wait start it in a `Task`.
     @discardableResult
-    static func mark(blockID: String, status: TapStatus, note: String? = nil, at: Date = .now) async -> Bool {
-        guard let text = await cachedTaskText(blockID: blockID) else { return false }
-        await shared.markBlock(blockID: blockID, taskText: text, status: status, note: note, at: at)
-        return true
+    static func mark(blockID: String, status: TapStatus, note: String? = nil, at: Date = .now) async -> EnqueueResult? {
+        guard let text = await cachedTaskText(blockID: blockID) else { return nil }
+        return await shared.markBlock(blockID: blockID, taskText: text, status: status, note: note, at: at)
     }
 
     /// How long a Live Activity button waits for the send before its intent returns. iOS gives an intent a
