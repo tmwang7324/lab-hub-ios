@@ -1,12 +1,14 @@
 // One durable, App Group dismissal list. Writes merge under a separate file lock so an intent and app
 // cannot erase each other's dismissals, and the atomic rename never exposes a partial list. A corrupt
-// or protected list throws; it is never replaced by an empty list. Only hashed identities and opaque observation IDs are stored.
+// list is moved aside to block-dismissals.corrupt.json (its bytes kept) and reading starts empty, so one bad
+// file can't stop the Live Activity for good; a protected or unreadable file still throws. Only hashed identities and opaque observation IDs are stored.
 
 import Darwin
 import Foundation
 
 public struct AppGroupDismissalStore: DismissalStore {
     public static let fileName = "block-dismissals.json"
+    public static let corruptFileName = "block-dismissals.corrupt.json"
     private let directory: URL?
     private let log: LabHubLog
 
@@ -74,14 +76,23 @@ public struct AppGroupDismissalStore: DismissalStore {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return Snapshot(blocks: [], appliedObservationIDs: [])
         }
-        // Legacy files contain only an array. Every new envelope requires both fields, so malformed
-        // storage can never silently lose either dismissals or receipts.
-        let object = try JSONSerialization.jsonObject(with: bytes)
-        if object is [Any] {
-            return Snapshot(blocks: try JSONDecoder().decode([BlockIdentity].self, from: bytes),
-                            appliedObservationIDs: [])
+        do {
+            // Legacy files contain only an array. Every new envelope requires both fields.
+            let object = try JSONSerialization.jsonObject(with: bytes)
+            if object is [Any] {
+                return Snapshot(blocks: try JSONDecoder().decode([BlockIdentity].self, from: bytes),
+                                appliedObservationIDs: [])
+            }
+            return try JSONDecoder().decode(Snapshot.self, from: bytes)
+        } catch {
+            // The bytes were read but don't decode: a corrupt file, not an outage. Keep it aside and start
+            // empty. A tracker may reappear once (ADR 0006 accepts that); a wedged one never would.
+            log.warning(.activity, "dismissal list is corrupt (\(bytes.count) bytes); moving it aside and starting empty")
+            let aside = directory.appendingPathComponent(Self.corruptFileName)
+            try? FileManager.default.removeItem(at: aside)
+            try FileManager.default.moveItem(at: directory.appendingPathComponent(Self.fileName), to: aside)
+            return Snapshot(blocks: [], appliedObservationIDs: [])
         }
-        return try JSONDecoder().decode(Snapshot.self, from: bytes)
     }
 
     private func withLock<Value>(_ operation: (URL) throws -> Value) throws -> Value {

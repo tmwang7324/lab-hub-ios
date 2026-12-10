@@ -359,6 +359,7 @@ public struct QueuedBlockDismissal: Codable, Equatable, Sendable {
 /// receipt: a crash after recording dismissal but before saving this acknowledgement is safe to replay.
 public actor TapDismissalBridge {
     public static let fileName = "block-tap-dismissals.json"
+    public static let corruptFileName = "block-tap-dismissals.corrupt.json"
     private struct Ledger: Codable {
         var pending: [QueuedBlockDismissal] = []
         var completed: [UUID] = []
@@ -436,7 +437,16 @@ public actor TapDismissalBridge {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return Ledger()
         }
-        return try JSONDecoder().decode(Ledger.self, from: data)
+        do {
+            return try JSONDecoder().decode(Ledger.self, from: data)
+        } catch {
+            // A corrupt ledger would leave every tap "Marked" for good. Keep its bytes aside and start empty.
+            log.warning(.activity, "tap dismissal ledger is corrupt (\(data.count) bytes); moving it aside and starting empty")
+            let aside = directory.appendingPathComponent(Self.corruptFileName)
+            try? FileManager.default.removeItem(at: aside)
+            try FileManager.default.moveItem(at: directory.appendingPathComponent(Self.fileName), to: aside)
+            return Ledger()
+        }
     }
 
     private func save(_ ledger: Ledger) throws {
