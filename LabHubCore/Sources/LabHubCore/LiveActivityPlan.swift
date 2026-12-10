@@ -288,6 +288,7 @@ public actor LiveActivityPlanner {
     private var pendingDismissals: [BlockIdentity] = []
     private var storeReadable = false
     private var lastShown: ResolvedBlock?
+    private var lastShownContent: LiveActivityContentState?
     private var lastFeedData: Data?
 
     public init(controller: any LiveActivityController, swipeReportable: Bool = false,
@@ -321,17 +322,23 @@ public actor LiveActivityPlanner {
     }
 
     private func savePendingDismissals() {
-        guard storeReadable, !pendingDismissals.isEmpty, let dismissals else { return }
-        do {
-            try dismissals.save(dismissed)
-            pendingDismissals.removeAll()
-        } catch {
-            log.error(.activity, "dismissal not saved; will retry (\(type(of: error)))")
+        guard storeReadable, let dismissals else { return }
+        for identity in pendingDismissals {
+            do {
+                dismissed = merged(try dismissals.record(identity), dismissed)
+                pendingDismissals.removeAll {
+                    $0 == identity && $0.originalTaskCount == identity.originalTaskCount
+                        && $0.dismissalRevision == identity.dismissalRevision
+                }
+            } catch {
+                log.error(.activity, "dismissal not saved; will retry (\(type(of: error)))")
+                return
+            }
         }
     }
 
     private func rememberSwipe(_ block: ResolvedBlock) {
-        dismissed = merged(dismissed, [block.identity])
+        dismissed = BlockDismissal.recording(block.identity, in: dismissed)
         pendingDismissals = merged(pendingDismissals, [block.identity])
         savePendingDismissals()
     }
@@ -347,11 +354,9 @@ public actor LiveActivityPlanner {
     public func dismiss(identity: BlockIdentity, feedData: Data? = nil) async throws {
         guard let dismissals else { throw DismissalError.storeUnavailable }
         if let feedData { lastFeedData = feedData }
-        let stored = try dismissals.load()
-        let next = merged(merged(stored, dismissed), [identity])
-        try dismissals.save(next)
-        dismissed = next
-        pendingDismissals.removeAll()
+        let next = try dismissals.record(identity)
+        dismissed = merged(next, dismissed)
+        pendingDismissals.removeAll { $0 == identity && $0.originalTaskCount == identity.originalTaskCount }
         storeReadable = true
         // The controller already supplied the identity of this observed swipe or button. Consume that
         // observation before awaiting: a subsequent .dismissed status must not be attributed to B.
@@ -409,10 +414,21 @@ public actor LiveActivityPlanner {
         case .active(let current):
             suppressed = false
             dismissalAcknowledged = false
-            lastShown = resolve(current, feedData: feedData)
+            if resolveBlock != nil {
+                // Preserve the original injected-resolver seam for existing callers.
+                lastShown = resolve(current, feedData: feedData)
+                lastShownContent = current
+            } else if lastShownContent != current {
+                // ActivityKit content contains a row, not the original task identity. A push-started
+                // activity or a renamed cached row cannot establish a trusted identity snapshot.
+                lastShown = nil
+                lastShownContent = nil
+            }
         case .none:
             startedAt = nil
             dismissalAcknowledged = false
+            lastShown = nil
+            lastShownContent = nil
         }
 
         if dismissals != nil, !storeReadable {
@@ -469,6 +485,7 @@ public actor LiveActivityPlanner {
             do {
                 try await controller.start(c)
                 lastShown = resolve(c, feedData: feedData)
+                lastShownContent = c
                 dismissalAcknowledged = false
                 startedAt = instant
                 running = true
@@ -482,6 +499,7 @@ public actor LiveActivityPlanner {
             do {
                 try await controller.update(c)
                 lastShown = resolve(c, feedData: feedData)
+                lastShownContent = c
                 action = .updated
                 log.info(.activity, "updated to \(c.blockID) (\(c.phase.rawValue))")
             } catch {

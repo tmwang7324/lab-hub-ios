@@ -106,4 +106,30 @@ struct DismissalIdentityHistoryTests {
         #expect(legacy.dismissedBlock == enriched.dismissedBlock)
     }
 
+    @Test func explicitNewCardinalitySupersedesOlderHistoryUnderTheFileLock() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppGroupDismissalStore(directory: root)
+        let stale = try store.record(identity(row: 1, count: 2))
+        let current = try store.record(identity(row: 2, count: 1))
+        #expect((current.first?.dismissalRevision ?? 0) > (stale.first?.dismissalRevision ?? 0))
+        try store.save(stale)
+        let loaded = try store.load()
+        let candidate = ResolvedBlock(identity: identity(row: 2, count: 1), sameTaskCount: 1)
+        #expect(BlockDismissal.isDismissed(candidate, in: loaded))
+        #expect(loaded.count == 1)
+        #expect(loaded.first?.row == 2)
+    }
+
+    @Test func stableDuplicateCardinalityPreservesOtherRowsDismissedInThisRevision() throws {
+        let store = FakeDismissalStore()
+        _ = try store.record(identity(row: 1, count: 2))
+        let saved = try store.record(identity(row: 2, count: 2))
+        #expect(Set(saved.map(\.row)) == Set([1, 2]))
+        #expect(Set(saved.compactMap(\.dismissalRevision)).count == 1)
+        for row in [1, 2] {
+            #expect(BlockDismissal.isDismissed(ResolvedBlock(identity: identity(row: row, count: 2), sameTaskCount: 2), in: saved))
+        }
+    }
+
 }
