@@ -192,17 +192,21 @@ public struct BlockEvent: Codable, Equatable, Sendable {
     public let status: TapStatus
     public let tappedAt: Date
     public let note: String?
+    /// Same-task count captured with the tap; local dismissal metadata, never a workflow input.
+    public let originalTaskCount: Int?
 
-    public init(eventID: UUID, blockID: String, taskText: String, status: TapStatus, tappedAt: Date, note: String?) {
+    public init(eventID: UUID, blockID: String, taskText: String, status: TapStatus, tappedAt: Date, note: String?,
+                originalTaskCount: Int? = nil) {
         self.eventID = eventID
         self.blockID = blockID
         self.taskText = taskText
         self.status = status
         self.tappedAt = tappedAt
         self.note = note
+        self.originalTaskCount = originalTaskCount
     }
 
-    private enum CodingKeys: String, CodingKey { case eventID, blockID, taskText, status, tappedAt, note }
+    private enum CodingKeys: String, CodingKey { case eventID, blockID, taskText, status, tappedAt, note, originalTaskCount }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -219,6 +223,10 @@ public struct BlockEvent: Codable, Equatable, Sendable {
         }
         tappedAt = date
         note = try c.decodeIfPresent(String.self, forKey: .note)
+        originalTaskCount = try c.decodeIfPresent(Int.self, forKey: .originalTaskCount)
+        if let originalTaskCount, originalTaskCount <= 0 {
+            throw DecodingError.dataCorruptedError(forKey: .originalTaskCount, in: c, debugDescription: "task count must be positive")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -229,6 +237,7 @@ public struct BlockEvent: Codable, Equatable, Sendable {
         try c.encode(status, forKey: .status)
         try c.encode(ISO8601DateFormatter().string(from: tappedAt), forKey: .tappedAt)
         try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(originalTaskCount, forKey: .originalTaskCount)
     }
 }
 
@@ -249,16 +258,54 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
     public let planDate: String
     public let taskDigest: String
     public let row: Int
+    /// Number of same-task blocks when this dismissal was captured. Legacy records have no history.
+    /// This is matching evidence, not part of the three-field block identity.
+    public let originalTaskCount: Int?
+    /// Internal task-group recording revision. Legacy records are revision zero. This is provenance,
+    /// not a stable block identifier, and does not participate in identity equality or hashing.
+    public let dismissalRevision: Int?
 
-    public init(planDate: String, taskDigest: String, row: Int) {
+    public init(planDate: String, taskDigest: String, row: Int, originalTaskCount: Int? = nil,
+                dismissalRevision: Int? = nil) {
         self.planDate = planDate
         self.taskDigest = taskDigest
         self.row = row
+        self.originalTaskCount = originalTaskCount
+        self.dismissalRevision = dismissalRevision
     }
 
     /// The identity of a block from its plan date (`YYYY-MM-DD`), task text and row.
-    public init(planDate: String, taskText: String, row: Int) {
-        self.init(planDate: planDate, taskDigest: Self.digest(of: taskText), row: row)
+    public init(planDate: String, taskText: String, row: Int, originalTaskCount: Int? = nil,
+                dismissalRevision: Int? = nil) {
+        self.init(planDate: planDate, taskDigest: Self.digest(of: taskText), row: row,
+                  originalTaskCount: originalTaskCount, dismissalRevision: dismissalRevision)
+    }
+
+    public static func == (lhs: BlockIdentity, rhs: BlockIdentity) -> Bool {
+        lhs.planDate == rhs.planDate && lhs.taskDigest == rhs.taskDigest && lhs.row == rhs.row
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(planDate)
+        hasher.combine(taskDigest)
+        hasher.combine(row)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        planDate = try container.decode(String.self, forKey: .planDate)
+        taskDigest = try container.decode(String.self, forKey: .taskDigest)
+        row = try container.decode(Int.self, forKey: .row)
+        originalTaskCount = try container.decodeIfPresent(Int.self, forKey: .originalTaskCount)
+        dismissalRevision = try container.decodeIfPresent(Int.self, forKey: .dismissalRevision)
+        if let dismissalRevision, dismissalRevision < 0 {
+            throw DecodingError.dataCorruptedError(forKey: .dismissalRevision, in: container,
+                                                   debugDescription: "dismissal revision must be nonnegative")
+        }
+        if let originalTaskCount, originalTaskCount <= 0 {
+            throw DecodingError.dataCorruptedError(forKey: .originalTaskCount, in: container,
+                                                   debugDescription: "task count must be positive")
+        }
     }
 
     /// Lowercase hex SHA-256 of the task text, trimmed of surrounding whitespace.
@@ -269,6 +316,8 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case planDate = "plan_date", taskDigest = "task_digest", row
+        case originalTaskCount = "original_task_count"
+        case dismissalRevision = "dismissal_revision"
     }
 }
 
@@ -276,4 +325,9 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
 public protocol DismissalStore: Sendable {
     func load() throws -> [BlockIdentity]
     func save(_ blocks: [BlockIdentity]) throws
+    /// Authoritatively records a new user dismissal and returns the durable list. Production stores
+    /// perform this read/record/write atomically; the default preserves older conformers and fakes.
+    func record(_ identity: BlockIdentity) throws -> [BlockIdentity]
+    /// Records this observation once, atomically with its receipt in production storage.
+    func record(_ identity: BlockIdentity, observationID: String) throws -> [BlockIdentity]
 }
