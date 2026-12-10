@@ -351,10 +351,16 @@ public actor LiveActivityPlanner {
 
     /// A button calls this only after its event has been safely queued. A failed save throws and
     /// leaves the currently shown activity alone. The identity can come from that queued snapshot.
-    public func dismiss(identity: BlockIdentity, feedData: Data? = nil) async throws {
+    public func dismiss(identity: BlockIdentity, feedData: Data? = nil,
+                        observationID: String? = nil) async throws {
         guard let dismissals else { throw DismissalError.storeUnavailable }
         if let feedData { lastFeedData = feedData }
-        let next = try dismissals.record(identity)
+        let next: [BlockIdentity]
+        if let observationID {
+            next = try dismissals.record(identity, observationID: observationID)
+        } else {
+            next = try dismissals.record(identity)
+        }
         dismissed = merged(next, dismissed)
         pendingDismissals.removeAll { $0 == identity && $0.originalTaskCount == identity.originalTaskCount }
         storeReadable = true

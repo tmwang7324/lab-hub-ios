@@ -319,4 +319,6 @@ public protocol DismissalStore: Sendable {
     /// Authoritatively records a new user dismissal and returns the durable list. Production stores
     /// perform this read/record/write atomically; the default preserves older conformers and fakes.
     func record(_ identity: BlockIdentity) throws -> [BlockIdentity]
+    /// Records this observation once, atomically with its receipt in production storage.
+    func record(_ identity: BlockIdentity, observationID: String) throws -> [BlockIdentity]
 }
