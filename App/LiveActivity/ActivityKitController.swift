@@ -42,7 +42,7 @@ actor ActivityKitController: LiveActivityController {
     private let defaults: UserDefaults
     private let swipeReportable: Bool
     private let identityResolver: @Sendable (LiveActivityContentState) -> BlockIdentity?
-    private let onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?, String) async -> BlockIdentity?)?
+    private let onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?, String) async -> Bool)?
     private static let startDatesKey = "LiveActivityStartDates"
     private static let snapshotsKey = "LiveActivityDisplayedSnapshots"
 
@@ -63,7 +63,7 @@ actor ActivityKitController: LiveActivityController {
 
     init(swipeReportable: Bool, log: LabHubLog = .shared, defaults: UserDefaults = .standard,
          identityResolver: @escaping @Sendable (LiveActivityContentState) -> BlockIdentity? = { _ in nil },
-         onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?, String) async -> BlockIdentity?)? = nil) {
+         onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?, String) async -> Bool)? = nil) {
         self.swipeReportable = swipeReportable
         self.log = log
         self.defaults = defaults
@@ -233,14 +233,11 @@ actor ActivityKitController: LiveActivityController {
         guard !savingDismissals.contains(id), let pending = pendingDismissals[id], let onDismissed else { return }
         savingDismissals.insert(id)
         defer { savingDismissals.remove(id) }
-        guard let saved = await onDismissed(pending.content, pending.identity, id) else { return }
+        guard await onDismissed(pending.content, pending.identity, id) else { return }
         pendingDismissals[id] = nil
         saveSnapshots()
-        // A new block may have started while the handler suspended. Its phone state takes precedence.
-        if running().isEmpty {
-            dismissedBlock = saved
-            userDismissed = true
-        }
+        // The handler publishes the authoritative current plan after recording. Replaying an older
+        // swipe must not replace a newer dismissal with the original pending request's identity.
         publishPhoneState()
     }
 
@@ -317,17 +314,6 @@ actor ActivityKitController: LiveActivityController {
         }
         return LiveActivityPhoneState(activity: userDismissed || dismissedBlock != nil ? .dismissed : .none,
                                       startedAt: nil, swipeReportable: swipeReportable, dismissedBlock: dismissedBlock)
-    }
-
-    /// A queue callback has already saved this identity and asked the planner to end its tracker.
-    /// Check the actual running activity in this actor turn: the next block may have started while
-    /// persistence suspended, and its running state must not be replaced by the older tap's dismissal.
-    func publishPersistedDismissal(_ identity: BlockIdentity) {
-        if running().isEmpty {
-            dismissedBlock = identity
-            userDismissed = true
-        }
-        publishPhoneState()
     }
 
     /// A phone state worked out by the planner after a refresh (it knows about suppression).

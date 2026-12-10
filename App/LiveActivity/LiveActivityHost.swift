@@ -96,7 +96,7 @@ enum LiveActivityHost {
         do {
             try await planner.dismiss(identity: request.identity, feedData: cachedFeed()?.body,
                                       observationID: "event:" + request.eventID.uuidString)
-            await controller.publishPersistedDismissal(request.identity)
+            await reconcileDismissalPhoneState()
             return true
         } catch {
             LabHubLog.shared.error(.activity, "queued tap dismissal could not be saved (\(type(of: error))); will retry")
@@ -104,21 +104,42 @@ enum LiveActivityHost {
         }
     }
 
+    /// Replaying a receipt can be a no-op because a newer response already superseded it. Select the
+    /// current/held block from the latest usable cache rather than publishing the replayed identity.
+    /// This performs no fetch and cannot start an activity in the background.
+    nonisolated private static func reconcileDismissalPhoneState() async {
+        let instant = Date()
+        guard let data = cachedFeed()?.body,
+              let moment = try? Moment.resolve(feedData: data, at: instant) else {
+            // Without a trustworthy selection, preserve whatever authoritative state is already known.
+            return
+        }
+        let outcome = await planner.plan(moment: moment, trigger: .feedChangedPush, at: instant, feedData: data)
+        var state = outcome.phoneState
+        if state.activity == .running {
+            let persisted = await controller.phoneState().startedAt
+            state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
+                                           swipeReportable: state.swipeReportable, dismissedBlock: state.dismissedBlock)
+        }
+        await controller.publish(state)
+    }
+
     /// Use the identity captured while the block was displayed, so a row edit cannot redirect a swipe.
     nonisolated private static func persistSwipe(content: LiveActivityContentState,
-                                                 identity: BlockIdentity?, activityID: String) async -> BlockIdentity? {
+                                                 identity: BlockIdentity?, activityID: String) async -> Bool {
         let feed = cachedFeed()?.body
         guard let dismissed = identity else {
             // With no original identity, a task now on the old row may be unrelated. Never guess.
             LabHubLog.shared.warning(.activity, "dismissed activity has no captured block identity")
-            return nil
+            return false
         }
         do {
             try await planner.dismiss(identity: dismissed, feedData: feed, observationID: "swipe:" + activityID)
-            return dismissed
+            await reconcileDismissalPhoneState()
+            return true
         } catch {
             LabHubLog.shared.error(.activity, "swipe dismissal could not be saved (\(type(of: error))); will retry")
-            return nil
+            return false
         }
     }
 }
