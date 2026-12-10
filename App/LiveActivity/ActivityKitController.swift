@@ -319,6 +319,17 @@ actor ActivityKitController: LiveActivityController {
                                       startedAt: nil, swipeReportable: swipeReportable, dismissedBlock: dismissedBlock)
     }
 
+    /// A queue callback has already saved this identity and asked the planner to end its tracker.
+    /// Check the actual running activity in this actor turn: the next block may have started while
+    /// persistence suspended, and its running state must not be replaced by the older tap's dismissal.
+    func publishPersistedDismissal(_ identity: BlockIdentity) {
+        if running().isEmpty {
+            dismissedBlock = identity
+            userDismissed = true
+        }
+        publishPhoneState()
+    }
+
     /// A phone state worked out by the planner after a refresh (it knows about suppression).
     func publish(_ proposed: LiveActivityPhoneState) {
         // A refresh can finish after the user swiped. Check ActivityKit before accepting its earlier
