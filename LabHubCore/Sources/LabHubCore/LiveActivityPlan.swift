@@ -401,9 +401,36 @@ public actor LiveActivityPlanner {
             dismissalAcknowledged = false
         }
 
-        let hidden = perBlock ? candidate.map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false : suppressed
-        let step = LiveActivityPlan.decide(content: content, status: status,
-                                           mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: hidden)
+        // Older direct callers may provide only a resolver and a waiting Moment. They lack the raw
+        // feed needed to recover held content. Limit that fallback to a saved earlier row in this plan,
+        // and report that saved identity; never label the upcoming candidate as dismissed.
+        let priorGapDismissal: BlockIdentity? = {
+            guard perBlock, feedData == nil, content?.phase == .waiting, let candidate else { return nil }
+            if let previous = lastShown, BlockDismissal.isDismissed(previous, in: dismissed),
+               previous.identity.planDate == candidate.identity.planDate,
+               previous.identity.row < candidate.identity.row { return previous.identity }
+            return dismissed.filter {
+                $0.planDate == candidate.identity.planDate && $0.row < candidate.identity.row
+            }.max { $0.row < $1.row }
+        }()
+        let candidateHidden = candidate.map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false
+        let hidden = perBlock ? (candidateHidden || priorGapDismissal != nil) : suppressed
+        let hiddenIdentity = candidateHidden ? candidate?.identity : priorGapDismissal
+        let step: LiveActivityPlan.Step
+        if perBlock, hidden, case .active(let current) = status {
+            // A stale refresh for the prior block must not end a different block that has taken over.
+            let currentHidden = resolve(current, feedData: feedData)
+                .map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false
+            if currentHidden {
+                step = .end
+            } else {
+                step = .none
+                content = current
+            }
+        } else {
+            step = LiveActivityPlan.decide(content: content, status: status,
+                                          mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: hidden)
+        }
         var action = LiveActivityOutcome.Action.unchanged
         var running: Bool = { if case .active = status { true } else { false } }()
         switch step {
@@ -447,7 +474,7 @@ public actor LiveActivityPlanner {
             showsButtons: content.map(LiveActivityPlan.showsButtons(for:)) ?? false,
             phoneState: LiveActivityPhoneState(activity: activity, startedAt: running ? startedAt : nil,
                                                swipeReportable: swipeReportable,
-                                               dismissedBlock: (!running && hidden) ? candidate?.identity : nil))
+                                               dismissedBlock: (!running && hidden) ? hiddenIdentity : nil))
     }
 }
 
