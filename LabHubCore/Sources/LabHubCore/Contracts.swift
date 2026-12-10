@@ -192,17 +192,21 @@ public struct BlockEvent: Codable, Equatable, Sendable {
     public let status: TapStatus
     public let tappedAt: Date
     public let note: String?
+    /// Same-task count captured with the tap; local dismissal metadata, never a workflow input.
+    public let originalTaskCount: Int?
 
-    public init(eventID: UUID, blockID: String, taskText: String, status: TapStatus, tappedAt: Date, note: String?) {
+    public init(eventID: UUID, blockID: String, taskText: String, status: TapStatus, tappedAt: Date, note: String?,
+                originalTaskCount: Int? = nil) {
         self.eventID = eventID
         self.blockID = blockID
         self.taskText = taskText
         self.status = status
         self.tappedAt = tappedAt
         self.note = note
+        self.originalTaskCount = originalTaskCount
     }
 
-    private enum CodingKeys: String, CodingKey { case eventID, blockID, taskText, status, tappedAt, note }
+    private enum CodingKeys: String, CodingKey { case eventID, blockID, taskText, status, tappedAt, note, originalTaskCount }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -219,6 +223,10 @@ public struct BlockEvent: Codable, Equatable, Sendable {
         }
         tappedAt = date
         note = try c.decodeIfPresent(String.self, forKey: .note)
+        originalTaskCount = try c.decodeIfPresent(Int.self, forKey: .originalTaskCount)
+        if let originalTaskCount, originalTaskCount <= 0 {
+            throw DecodingError.dataCorruptedError(forKey: .originalTaskCount, in: c, debugDescription: "task count must be positive")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -229,6 +237,7 @@ public struct BlockEvent: Codable, Equatable, Sendable {
         try c.encode(status, forKey: .status)
         try c.encode(ISO8601DateFormatter().string(from: tappedAt), forKey: .tappedAt)
         try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(originalTaskCount, forKey: .originalTaskCount)
     }
 }
 
