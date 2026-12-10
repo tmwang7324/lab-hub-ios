@@ -63,7 +63,8 @@ enum LiveActivityHost {
         await EventQueueHost.retryPersistedDismissals()
     }
 
-    static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger) async {
+    static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger,
+                           publicationRevision: UInt64) async {
         await prepare()
         let activity: LiveActivityOutcome
         if let planned = outcome.liveActivity {
@@ -82,7 +83,7 @@ enum LiveActivityHost {
             state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
                                            swipeReportable: state.swipeReportable, dismissedBlock: state.dismissedBlock)
         }
-        await controller.publish(state)
+        await controller.publish(state, expectedRevision: publicationRevision)
     }
 
     nonisolated private static func cachedFeed() -> CachedFeed? {
@@ -114,6 +115,7 @@ enum LiveActivityHost {
             // Without a trustworthy selection, preserve whatever authoritative state is already known.
             return
         }
+        let revision = await controller.publicationRevision()
         let outcome = await planner.plan(moment: moment, trigger: .feedChangedPush, at: instant, feedData: data)
         var state = outcome.phoneState
         if state.activity == .running {
@@ -121,7 +123,7 @@ enum LiveActivityHost {
             state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
                                            swipeReportable: state.swipeReportable, dismissedBlock: state.dismissedBlock)
         }
-        await controller.publish(state)
+        await controller.publish(state, expectedRevision: revision, authoritative: true)
     }
 
     /// Use the identity captured while the block was displayed, so a row edit cannot redirect a swipe.
