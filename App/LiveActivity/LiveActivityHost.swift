@@ -90,20 +90,13 @@ enum LiveActivityHost {
     }
 
     /// The stable event receipt makes replay after a crash idempotent even before the bridge saves its
-    /// acknowledgement. The event contains the task/duplicate-count snapshot from the successful save.
-    /// A later feed edit must not redirect this tap to whichever task now occupies its original row.
-    nonisolated private static func persistQueuedDismissal(_ event: BlockEvent) async -> Bool {
-        let parts = event.blockID.split(separator: "#", omittingEmptySubsequences: false)
-        guard parts.count == 2, let row = Int(parts[1]), row > 0 else {
-            LabHubLog.shared.error(.activity, "queued event has an invalid block id; dismissal not recorded")
-            return false
-        }
-        let identity = BlockIdentity(planDate: String(parts[0]), taskText: event.taskText, row: row,
-                                     originalTaskCount: event.originalTaskCount)
+    /// acknowledgement. The bridge retains only the hashed identity captured by the successful save.
+    /// A later feed edit cannot redirect this tap to whichever task now occupies its original row.
+    nonisolated private static func persistQueuedDismissal(_ request: QueuedBlockDismissal) async -> Bool {
         do {
-            try await planner.dismiss(identity: identity, feedData: cachedFeed()?.body,
-                                      observationID: "event:" + event.eventID.uuidString)
-            await controller.publishPersistedDismissal(identity)
+            try await planner.dismiss(identity: request.identity, feedData: cachedFeed()?.body,
+                                      observationID: "event:" + request.eventID.uuidString)
+            await controller.publishPersistedDismissal(request.identity)
             return true
         } catch {
             LabHubLog.shared.error(.activity, "queued tap dismissal could not be saved (\(type(of: error))); will retry")
