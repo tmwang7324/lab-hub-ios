@@ -60,6 +60,7 @@ actor ActivityKitController: LiveActivityController {
     private var snapshotStorageReadable = true
     private var savingDismissals: Set<String> = []
     private var dismissedBlock: BlockIdentity?
+    private var phonePublicationRevision: UInt64 = 0
 
     init(swipeReportable: Bool, log: LabHubLog = .shared, defaults: UserDefaults = .standard,
          identityResolver: @escaping @Sendable (LiveActivityContentState) -> BlockIdentity? = { _ in nil },
@@ -316,11 +317,20 @@ actor ActivityKitController: LiveActivityController {
                                       startedAt: nil, swipeReportable: swipeReportable, dismissedBlock: dismissedBlock)
     }
 
-    /// A phone state worked out by the planner after a refresh (it knows about suppression).
-    func publish(_ proposed: LiveActivityPhoneState) {
+    func publicationRevision() -> UInt64 { phonePublicationRevision }
+
+    /// Conditional refresh publication cannot overwrite a newer authoritative tap/swipe result.
+    func publish(_ proposed: LiveActivityPhoneState, expectedRevision: UInt64? = nil,
+                 authoritative: Bool = false) {
+        if let expectedRevision, expectedRevision != phonePublicationRevision { return }
+        if authoritative { phonePublicationRevision &+= 1 }
         // A refresh can finish after the user swiped. Check ActivityKit before accepting its earlier
         // running result, otherwise it would erase the dismissal just saved by the swipe handler.
-        let state = proposed.activity == .running && running().isEmpty ? phoneState() : proposed
+        var state = proposed.activity == .running && running().isEmpty ? phoneState() : proposed
+        if proposed.activity == .dismissed, let current = running().first {
+            let shown = displayedBlocks[current.id]?.observing(current.content.state).identity
+            if proposed.dismissedBlock == nil || shown != proposed.dismissedBlock { state = phoneState() }
+        }
         if let identity = state.dismissedBlock {
             dismissedBlock = identity
         } else if state.activity == .running, let activity = running().first {
