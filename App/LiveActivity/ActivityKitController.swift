@@ -41,6 +41,8 @@ actor ActivityKitController: LiveActivityController {
     private let log: LabHubLog
     private let defaults: UserDefaults
     private let swipeReportable: Bool
+    private let identityResolver: @Sendable (LiveActivityContentState) -> BlockIdentity?
+    private let onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?) async -> BlockIdentity?)?
     private static let startDatesKey = "LiveActivityStartDates"
 
     /// Activities this controller is ending, so their `dismissed` is not read as a swipe.
@@ -48,11 +50,23 @@ actor ActivityKitController: LiveActivityController {
     private var observedIDs: Set<String> = []
     private var userDismissed = false
     private var began = false
+    private struct DisplayedBlock: Sendable {
+        let content: LiveActivityContentState
+        let identity: BlockIdentity?
+    }
+    private var displayedBlocks: [String: DisplayedBlock] = [:]
+    private var pendingDismissals: [String: DisplayedBlock] = [:]
+    private var savingDismissals: Set<String> = []
+    private var dismissedBlock: BlockIdentity?
 
-    init(swipeReportable: Bool, log: LabHubLog = .shared, defaults: UserDefaults = .standard) {
+    init(swipeReportable: Bool, log: LabHubLog = .shared, defaults: UserDefaults = .standard,
+         identityResolver: @escaping @Sendable (LiveActivityContentState) -> BlockIdentity? = { _ in nil },
+         onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?) async -> BlockIdentity?)? = nil) {
         self.swipeReportable = swipeReportable
         self.log = log
         self.defaults = defaults
+        self.identityResolver = identityResolver
+        self.onDismissed = onDismissed
         (pushToStartTokens, pushToStartContinuation) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(1))
         (updateTokens, updateTokenContinuation) = AsyncStream.makeStream(of: LiveActivityUpdateToken.self, bufferingPolicy: .bufferingNewest(4))
         (phoneStates, phoneStateContinuation) = AsyncStream.makeStream(of: LiveActivityPhoneState.self, bufferingPolicy: .bufferingNewest(1))
@@ -101,9 +115,20 @@ actor ActivityKitController: LiveActivityController {
         guard let activity = Activity.activities.first(where: { $0.id == id }) else { return }
         var previous = activity.activityState
         for await state in activity.activityStateUpdates {
-            await owner.stateChanged(id: id, from: previous, to: state)
+            await owner.stateChanged(id: id, from: previous, to: state, content: activity.content.state)
             previous = state
         }
+    }
+
+    private nonisolated static func watchContent(id: String, of owner: ActivityKitController) async {
+        guard let activity = Activity.activities.first(where: { $0.id == id }) else { return }
+        for await content in activity.contentUpdates {
+            await owner.capture(content.state, for: id)
+        }
+    }
+
+    private func capture(_ content: LiveActivityContentState, for id: String) {
+        displayedBlocks[id] = DisplayedBlock(content: content, identity: identityResolver(content))
     }
 
     private func gotPushToStartToken(_ data: Data) {
@@ -114,6 +139,10 @@ actor ActivityKitController: LiveActivityController {
 
     private func observe(id: String, startedHere: Bool) {
         guard observedIDs.insert(id).inserted else { return }
+        if let content = Activity.activities.first(where: { $0.id == id })?.content.state {
+            capture(content, for: id)
+            clearDismissalIfNewBlock(content)
+        }
         if startDates()[id] == nil {
             // An activity this controller did not start (the vault's push-to-start made it) has no recorded
             // start. Record the earlier of now and its block start, once, and persist it: it is the single
@@ -125,6 +154,7 @@ actor ActivityKitController: LiveActivityController {
         log.info(.activity, "watching an activity (\(startedHere ? "started here" : "found"))")
         Task { await Self.watchTokens(id: id, of: self) }
         Task { await Self.watchState(id: id, of: self) }
+        Task { await Self.watchContent(id: id, of: self) }
         publishPhoneState()
     }
 
@@ -133,15 +163,56 @@ actor ActivityKitController: LiveActivityController {
         updateTokenContinuation.yield(LiveActivityUpdateToken(activityID: id, token: data))
     }
 
-    private func stateChanged(id: String, from previous: ActivityState, to state: ActivityState) {
-        guard state == .dismissed || state == .ended else { return }
+    private func stateChanged(id: String, from previous: ActivityState, to state: ActivityState,
+                              content: LiveActivityContentState) async {
+        guard state == .dismissed || state == .ended else {
+            capture(content, for: id)
+            return
+        }
         if state == .dismissed, previous == .active || previous == .stale, !endingIDs.contains(id) {
             userDismissed = true
+            // Its own content remains available even if Activity.activities no longer contains this id.
+            let captured: DisplayedBlock
+            if let shown = displayedBlocks[id], shown.content == content {
+                captured = shown
+            } else {
+                captured = DisplayedBlock(content: content, identity: identityResolver(content))
+            }
+            pendingDismissals[id] = captured
             log.info(.activity, "the activity was dismissed from the lock screen")
+            await savePendingDismissal(id: id)
         }
         endingIDs.remove(id)
+        displayedBlocks[id] = nil
         forgetStartDate(for: id)
         publishPhoneState()
+    }
+
+    /// Retry failed persistence with the original displayed identity on the next app refresh.
+    func retryPendingDismissals() async {
+        for id in Array(pendingDismissals.keys) { await savePendingDismissal(id: id) }
+    }
+
+    private func savePendingDismissal(id: String) async {
+        guard !savingDismissals.contains(id), let pending = pendingDismissals[id], let onDismissed else { return }
+        savingDismissals.insert(id)
+        defer { savingDismissals.remove(id) }
+        guard let saved = await onDismissed(pending.content, pending.identity) else { return }
+        pendingDismissals[id] = nil
+        // A new block may have started while the handler suspended. Its phone state takes precedence.
+        if running().isEmpty {
+            dismissedBlock = saved
+            userDismissed = true
+        }
+        publishPhoneState()
+    }
+
+    private func clearDismissalIfNewBlock(_ content: LiveActivityContentState) {
+        guard let dismissedBlock else { return }
+        if let current = identityResolver(content), current != dismissedBlock {
+            self.dismissedBlock = nil
+            userDismissed = false
+        }
     }
 
     // MARK: LiveActivityController
@@ -155,6 +226,7 @@ actor ActivityKitController: LiveActivityController {
         let activity = try Activity.request(attributes: LabHubActivityAttributes(),
                                             content: Self.activityContent(content), pushType: .token)
         userDismissed = false
+        clearDismissalIfNewBlock(content)
         saveStartDate(Date(), for: activity.id)
         observe(id: activity.id, startedHere: true)
     }
@@ -162,8 +234,10 @@ actor ActivityKitController: LiveActivityController {
     func update(_ content: LiveActivityContentState) async throws {
         guard !running().isEmpty else { throw LiveActivityControllerError.noActivity }
         let next = Self.activityContent(content)
+        clearDismissalIfNewBlock(content)
         for activity in Activity.activities where activity.activityState == .active || activity.activityState == .stale {
             await activity.update(next)
+            capture(content, for: activity.id)
         }
     }
 
@@ -191,16 +265,31 @@ actor ActivityKitController: LiveActivityController {
     /// What the vault Action should be told right now.
     func phoneState() -> LiveActivityPhoneState {
         if let activity = running().first {
+            clearDismissalIfNewBlock(activity.content.state)
             return LiveActivityPhoneState(activity: .running, startedAt: startDates()[activity.id],
-                                          swipeReportable: swipeReportable)
+                                          swipeReportable: swipeReportable, dismissedBlock: dismissedBlock)
         }
-        return LiveActivityPhoneState(activity: userDismissed ? .dismissed : .none, startedAt: nil,
-                                      swipeReportable: swipeReportable)
+        return LiveActivityPhoneState(activity: userDismissed || dismissedBlock != nil ? .dismissed : .none,
+                                      startedAt: nil, swipeReportable: swipeReportable, dismissedBlock: dismissedBlock)
     }
 
     /// A phone state worked out by the planner after a refresh (it knows about suppression).
-    func publish(_ state: LiveActivityPhoneState) {
-        phoneStateContinuation.yield(state)
+    func publish(_ proposed: LiveActivityPhoneState) {
+        // A refresh can finish after the user swiped. Check ActivityKit before accepting its earlier
+        // running result, otherwise it would erase the dismissal just saved by the swipe handler.
+        let state = proposed.activity == .running && running().isEmpty ? phoneState() : proposed
+        if let identity = state.dismissedBlock {
+            dismissedBlock = identity
+        } else if state.activity == .running, let content = running().first?.content.state {
+            clearDismissalIfNewBlock(content)
+        }
+        // Generic activity callbacks must not erase a known dismissal while no new block is running.
+        if state.activity != .running, let dismissedBlock {
+            phoneStateContinuation.yield(LiveActivityPhoneState(activity: .dismissed, startedAt: nil,
+                swipeReportable: state.swipeReportable, dismissedBlock: dismissedBlock))
+        } else {
+            phoneStateContinuation.yield(state)
+        }
     }
 
     private func publishPhoneState() {
