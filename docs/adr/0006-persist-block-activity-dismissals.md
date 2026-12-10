@@ -1,5 +1,7 @@
 # Remember Live Activity dismissals per block
 
+> **Partly superseded by [ADR 0007](0007-swipe-dismissal-is-not-persisted.md):** a swipe is no longer remembered across restarts. Button dismissals (Done, Skipped, Failed) still are.
+
 A dismissed Live Activity should not return for the same block when the app reopens, but the next block should still get its own tracker. Remember the dismissal per block across app and phone restarts, and have the phone and scheduled workflow honor it. This changes the temporary, activity-wide swipe suppression described by the existing Live Activity design (ADR 0003).
 
 A swipe hides the tracker without changing the block's outcome. Done and Skipped dismiss it after the event is safely queued on the phone, without waiting for the vault; Failed does so after the note is submitted and its event is safely queued. Closing the note without submitting leaves the block unmarked and the activity visible. App and Live Activity buttons have the same effect. A later delivery rejection must be visible in the app, but does not bring the dismissed tracker back.
