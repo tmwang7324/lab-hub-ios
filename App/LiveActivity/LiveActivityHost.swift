@@ -18,7 +18,7 @@ import LabHubCore
 enum LiveActivityHost {
     /// Whether this phone reports a swipe reliably while the app is in the background. Unknown until
     /// on-phone test 4 (#23); `false` makes the vault treat `dismissed` as `none`. Flip it there.
-    nonisolated static let swipeReportable = false
+    nonisolated static let swipeReportable = true //false
 
     nonisolated private static let cacheDirectory = LabHubStores.cacheDirectory(config: LabHubStores.configValues())
     nonisolated static let dismissalStore = AppGroupDismissalStore(directory: cacheDirectory)
