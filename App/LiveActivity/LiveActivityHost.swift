@@ -20,10 +20,22 @@ enum LiveActivityHost {
     /// on-phone test 4 (#23); `false` makes the vault treat `dismissed` as `none`. Flip it there.
     nonisolated static let swipeReportable = false
 
-    nonisolated static let controller = ActivityKitController(swipeReportable: swipeReportable)
+    nonisolated private static let cacheDirectory = LabHubStores.cacheDirectory(config: LabHubStores.configValues())
+    nonisolated static let dismissalStore = AppGroupDismissalStore(directory: cacheDirectory)
+
+    nonisolated static let controller = ActivityKitController(
+        swipeReportable: swipeReportable,
+        identityResolver: { content in
+            guard let feed = cachedFeed() else { return nil }
+            return BlockDismissal.resolve(blockID: content.blockID, feedData: feed.body)?.identity
+        },
+        onDismissed: { content, identity in
+            await persistSwipe(content: content, identity: identity)
+        })
 
     /// The planner for `Refresher(liveActivity:)`. It decides starts, updates and ends from each refresh.
-    nonisolated static let planner = LiveActivityPlanner(controller: controller, swipeReportable: swipeReportable)
+    nonisolated static let planner = LiveActivityPlanner(controller: controller, swipeReportable: swipeReportable,
+                                                         dismissals: dismissalStore)
 
     nonisolated static var pushToStartTokens: AsyncStream<Data> { controller.pushToStartTokens }
     nonisolated static var updateTokens: AsyncStream<LiveActivityUpdateToken> { controller.updateTokens }
@@ -31,7 +43,10 @@ enum LiveActivityHost {
 
     /// Starts watching tokens, activities and swipes. Idempotent.
     static func start() {
-        Task { await controller.beginObserving() }
+        Task {
+            await controller.beginObserving()
+            await controller.retryPendingDismissals()
+        }
     }
 
     static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger) async {
@@ -41,7 +56,8 @@ enum LiveActivityHost {
             activity = planned
         } else {
             // Not wired into the Refresher: plan here, from the Moment that is on screen.
-            activity = await planner.plan(moment: outcome.moment, trigger: trigger, at: .now)
+            activity = await planner.plan(moment: outcome.moment, trigger: trigger, at: .now,
+                                          feedData: cachedFeed()?.body)
         }
         // One source of `started_at`: the controller's persisted start date, which survives a relaunch and
         // covers an activity the vault's push started. The planner's value (memory only) is a fallback for
@@ -50,8 +66,30 @@ enum LiveActivityHost {
         if state.activity == .running {
             let persisted = await controller.phoneState().startedAt
             state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
-                                           swipeReportable: state.swipeReportable)
+                                           swipeReportable: state.swipeReportable, dismissedBlock: state.dismissedBlock)
         }
         await controller.publish(state)
+    }
+
+    nonisolated private static func cachedFeed() -> CachedFeed? {
+        try? AppGroupFeedCache(directory: cacheDirectory).loadSynchronously()
+    }
+
+    /// Use the identity captured while the block was displayed, so a row edit cannot redirect a swipe.
+    nonisolated private static func persistSwipe(content: LiveActivityContentState,
+                                                 identity: BlockIdentity?) async -> BlockIdentity? {
+        let feed = cachedFeed()?.body
+        guard let dismissed = identity else {
+            // With no original identity, a task now on the old row may be unrelated. Never guess.
+            LabHubLog.shared.warning(.activity, "dismissed activity has no captured block identity")
+            return nil
+        }
+        do {
+            try await planner.dismiss(identity: dismissed, feedData: feed)
+            return dismissed
+        } catch {
+            LabHubLog.shared.error(.activity, "swipe dismissal could not be saved (\(type(of: error))); will retry")
+            return nil
+        }
     }
 }
