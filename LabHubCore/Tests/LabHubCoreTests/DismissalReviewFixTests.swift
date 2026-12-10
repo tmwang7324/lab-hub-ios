@@ -95,4 +95,41 @@ struct DismissalReviewFixTests {
         #expect(gap.content?.blockID == "2026-11-20#3")
         #expect(gap.phoneState.dismissedBlock == nil)
     }
+    @Test func observingAnUnknownPushDoesNotResolveItsRenamedRowAsShownIdentity() async throws {
+        let renamed = try Fixture.mutatedFirstBlock("feed-2026-11-20") { $0["task"] = "Renamed placeholder" }
+        let shown = LiveActivityContentState(blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"),
+                                             end: ny("2026-11-20 10:30"), kind: .work, phase: .block)
+        let store = FakeDismissalStore()
+        let controller = FakeLiveActivityController(status: .active(shown))
+        let planner = LiveActivityPlanner(controller: controller, dismissals: store, log: quiet)
+        let active = try await plan(planner, bytes: renamed, at: "2026-11-20 10:00")
+        #expect(active.action == .unchanged)
+        controller.currentStatus = .dismissed
+        _ = try await plan(planner, bytes: renamed, at: "2026-11-20 10:05")
+        #expect(store.stored.isEmpty)
+    }
+
+    @Test func explicitlyDismissingASurvivingDuplicateSticksAfterRestartAndStaleSave() async throws {
+        let original = try Fixture.mutatedBlocks("feed-2026-11-20") { blocks in blocks[1]["task"] = "Task 1" }
+        let survivor = try Fixture.mutatedBlocks("feed-2026-11-20") { blocks in
+            blocks[1]["task"] = "Task 1"
+            blocks.removeFirst()
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppGroupDismissalStore(directory: root)
+        let earlier = try #require(BlockDismissal.resolve(blockID: "2026-11-20#1", feedData: original))
+        let stale = try store.record(earlier.identity)
+        let controller = FakeLiveActivityController()
+        let planner = LiveActivityPlanner(controller: controller, dismissals: store, log: quiet)
+        #expect(try await planner.dismiss(blockID: "2026-11-20#2", feedData: survivor))
+        try store.save(stale)
+        let restarted = LiveActivityPlanner(controller: FakeLiveActivityController(),
+                                            dismissals: AppGroupDismissalStore(directory: root), log: quiet)
+        let outcome = try await plan(restarted, bytes: survivor, at: "2026-11-20 10:45")
+        #expect(outcome.action == .suppressed)
+        #expect(outcome.phoneState.dismissedBlock?.row == 2)
+        #expect(outcome.phoneState.dismissedBlock?.originalTaskCount == 1)
+    }
+
 }

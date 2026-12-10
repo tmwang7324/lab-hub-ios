@@ -30,6 +30,16 @@ public struct AppGroupDismissalStore: DismissalStore {
         }
     }
 
+    /// An explicit dismissal is one atomic operation, including revision assignment. Keeping the
+    /// existing lock throughout prevents another process from interleaving a conflicting record.
+    public func record(_ identity: BlockIdentity) throws -> [BlockIdentity] {
+        try withLock { directory in
+            let next = BlockDismissal.recording(identity, in: try read(from: directory))
+            try JSONEncoder().encode(next).write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)
+            return next
+        }
+    }
+
     private func read(from directory: URL) throws -> [BlockIdentity] {
         let bytes: Data
         do {

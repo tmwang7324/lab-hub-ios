@@ -252,18 +252,24 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
     /// Number of same-task blocks when this dismissal was captured. Legacy records have no history.
     /// This is matching evidence, not part of the three-field block identity.
     public let originalTaskCount: Int?
+    /// Internal task-group recording revision. Legacy records are revision zero. This is provenance,
+    /// not a stable block identifier, and does not participate in identity equality or hashing.
+    public let dismissalRevision: Int?
 
-    public init(planDate: String, taskDigest: String, row: Int, originalTaskCount: Int? = nil) {
+    public init(planDate: String, taskDigest: String, row: Int, originalTaskCount: Int? = nil,
+                dismissalRevision: Int? = nil) {
         self.planDate = planDate
         self.taskDigest = taskDigest
         self.row = row
         self.originalTaskCount = originalTaskCount
+        self.dismissalRevision = dismissalRevision
     }
 
     /// The identity of a block from its plan date (`YYYY-MM-DD`), task text and row.
-    public init(planDate: String, taskText: String, row: Int, originalTaskCount: Int? = nil) {
+    public init(planDate: String, taskText: String, row: Int, originalTaskCount: Int? = nil,
+                dismissalRevision: Int? = nil) {
         self.init(planDate: planDate, taskDigest: Self.digest(of: taskText), row: row,
-                  originalTaskCount: originalTaskCount)
+                  originalTaskCount: originalTaskCount, dismissalRevision: dismissalRevision)
     }
 
     public static func == (lhs: BlockIdentity, rhs: BlockIdentity) -> Bool {
@@ -282,6 +288,11 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
         taskDigest = try container.decode(String.self, forKey: .taskDigest)
         row = try container.decode(Int.self, forKey: .row)
         originalTaskCount = try container.decodeIfPresent(Int.self, forKey: .originalTaskCount)
+        dismissalRevision = try container.decodeIfPresent(Int.self, forKey: .dismissalRevision)
+        if let dismissalRevision, dismissalRevision < 0 {
+            throw DecodingError.dataCorruptedError(forKey: .dismissalRevision, in: container,
+                                                   debugDescription: "dismissal revision must be nonnegative")
+        }
         if let originalTaskCount, originalTaskCount <= 0 {
             throw DecodingError.dataCorruptedError(forKey: .originalTaskCount, in: container,
                                                    debugDescription: "task count must be positive")
@@ -297,6 +308,7 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case planDate = "plan_date", taskDigest = "task_digest", row
         case originalTaskCount = "original_task_count"
+        case dismissalRevision = "dismissal_revision"
     }
 }
 
@@ -304,4 +316,7 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
 public protocol DismissalStore: Sendable {
     func load() throws -> [BlockIdentity]
     func save(_ blocks: [BlockIdentity]) throws
+    /// Authoritatively records a new user dismissal and returns the durable list. Production stores
+    /// perform this read/record/write atomically; the default preserves older conformers and fakes.
+    func record(_ identity: BlockIdentity) throws -> [BlockIdentity]
 }
