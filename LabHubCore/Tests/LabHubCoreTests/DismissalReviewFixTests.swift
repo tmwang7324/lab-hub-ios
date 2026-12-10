@@ -132,4 +132,30 @@ struct DismissalReviewFixTests {
         #expect(outcome.phoneState.dismissedBlock?.originalTaskCount == 1)
     }
 
+    @Test func replayingAnOlderQueueEventAfterItsReceiptPreservesTheNewerDismissal() async throws {
+        let original = try Fixture.mutatedBlocks("feed-2026-11-20") { $0[1]["task"] = "Task 1" }
+        let survivor = try Fixture.mutatedBlocks("feed-2026-11-20") { blocks in
+            blocks[1]["task"] = "Task 1"
+            blocks.removeFirst()
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppGroupDismissalStore(directory: root)
+        let a = try #require(BlockDismissal.resolve(blockID: "2026-11-20#1", feedData: original))
+        let b = try #require(BlockDismissal.resolve(blockID: "2026-11-20#2", feedData: survivor))
+        let aID = UUID().uuidString
+        let planner = LiveActivityPlanner(controller: FakeLiveActivityController(), dismissals: store, log: quiet)
+        try await planner.dismiss(identity: a.identity, feedData: original, observationID: aID)
+        let stale = try store.load()
+        try await planner.dismiss(identity: b.identity, feedData: survivor, observationID: UUID().uuidString)
+        try store.save(stale)
+        let restarted = LiveActivityPlanner(controller: FakeLiveActivityController(),
+                                            dismissals: AppGroupDismissalStore(directory: root), log: quiet)
+        try await restarted.dismiss(identity: a.identity, feedData: survivor, observationID: aID)
+        let outcome = try await plan(restarted, bytes: survivor, at: "2026-11-20 10:45")
+        #expect(outcome.action == .suppressed)
+        #expect(outcome.phoneState.dismissedBlock?.row == 2)
+        #expect(outcome.phoneState.dismissedBlock?.originalTaskCount == 1)
+    }
+
 }

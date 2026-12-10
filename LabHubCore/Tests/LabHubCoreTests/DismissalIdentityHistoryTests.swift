@@ -132,4 +132,35 @@ struct DismissalIdentityHistoryTests {
         }
     }
 
+    @Test func aRepeatedObservationCannotAdvanceOverANewerDismissal() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppGroupDismissalStore(directory: root)
+        let firstID = UUID().uuidString
+        let nextID = UUID().uuidString
+        let stale = try store.record(identity(row: 1, count: 2), observationID: firstID)
+        let current = try store.record(identity(row: 2, count: 1), observationID: nextID)
+        try store.save(stale)
+        let restarted = AppGroupDismissalStore(directory: root)
+        let replayed = try restarted.record(identity(row: 1, count: 99), observationID: firstID)
+        #expect(replayed.count == 1)
+        #expect(replayed.first?.row == 2)
+        #expect(replayed.first?.originalTaskCount == 1)
+        #expect(replayed.first?.dismissalRevision == current.first?.dismissalRevision)
+        #expect(BlockDismissal.isDismissed(ResolvedBlock(identity: identity(row: 2, count: 1), sameTaskCount: 1), in: replayed))
+    }
+
+    @Test func legacyArrayStorageMigratesWithoutLosingDismissals() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let first = identity(row: 1, count: 2)
+        try JSONEncoder().encode([first]).write(to: root.appendingPathComponent(AppGroupDismissalStore.fileName))
+        let store = AppGroupDismissalStore(directory: root)
+        #expect(try store.load() == [first])
+        let recorded = try store.record(identity(row: 2, count: 2), observationID: UUID().uuidString)
+        #expect(Set(recorded.map(\.row)) == Set([1, 2]))
+        #expect(Set(try AppGroupDismissalStore(directory: root).load().map(\.row)) == Set([1, 2]))
+    }
+
 }

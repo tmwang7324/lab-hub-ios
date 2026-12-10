@@ -111,6 +111,11 @@ public enum BlockDismissal {
 }
 
 public extension DismissalStore {
+    /// Existing stores remain source-compatible; production overrides this with durable receipts.
+    func record(_ identity: BlockIdentity, observationID: String) throws -> [BlockIdentity] {
+        try record(identity)
+    }
+
     func record(_ identity: BlockIdentity) throws -> [BlockIdentity] {
         let next = BlockDismissal.recording(identity, in: try load())
         try save(next)
