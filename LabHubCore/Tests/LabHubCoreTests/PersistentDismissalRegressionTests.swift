@@ -54,7 +54,7 @@ struct PersistentDismissalRegressionTests {
         #expect(next.liveActivity?.phoneState.dismissedBlock == nil)
     }
 
-    @Test("the final block stays suppressed after a swipe")
+    @Test("the final block stays suppressed after a button dismissal")
     func finalBlockStaysSuppressed() async throws {
         let last = BlockIdentity(planDate: "2026-11-20", taskText: "Task 3", row: 3)
         let r = try rig(store: FakeDismissalStore(blocks: [last]))
@@ -69,46 +69,31 @@ struct PersistentDismissalRegressionTests {
         #expect(outcome.liveActivity?.phoneState.dismissedBlock == last)
     }
 
-    @Test("an unread store is never overwritten; swipe persistence retries after it recovers")
-    func loadFailurePreservesOtherDismissals() async throws {
+    @Test("a swipe never writes the dismissal store, even after an unreadable store recovers")
+    func swipeNeverWritesTheStore() async throws {
         let previous = BlockIdentity(planDate: "2026-11-19", taskText: "Earlier work", row: 6)
         let store = FakeDismissalStore(blocks: [previous])
-        store.loadError = FakeError.diskFull
-        let r = try rig(status: .dismissed, store: store)
+        let block1 = LiveActivityContentState(blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"),
+                                              end: ny("2026-11-20 10:30"), kind: .work, phase: .block)
+        let r = try rig(status: .active(block1), store: store)
         _ = await r.refresher.refresh(trigger: .clockTick, at: inBlock1)
-        #expect(store.stored == [previous])
+        store.loadError = FakeError.diskFull
+        r.controller.currentStatus = .dismissed
+        _ = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:01"))
         store.loadError = nil
         r.controller.currentStatus = .none
-        _ = await r.refresher.refresh(trigger: .clockTick, at: inBlock1)
-        #expect(Set(store.stored) == Set([previous, block1ID]))
-        let restarted = try rig(store: store)
-        let outcome = await restarted.refresher.refresh(trigger: .appLaunch, at: inBlock1)
-        #expect(outcome.liveActivity?.action == .suppressed)
+        _ = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:02"))
+        #expect(store.stored == [previous])
+        #expect(!store.calls.contains { if case .save = $0 { true } else { false } })
     }
 
-    @Test("a failed swipe save is retried and survives a later restart")
-    func failedSaveRecovers() async throws {
-        let store = FakeDismissalStore()
-        store.saveError = FakeError.diskFull
-        let first = try rig(status: .dismissed, store: store)
-        _ = await first.refresher.refresh(trigger: .clockTick, at: inBlock1)
-        #expect(store.stored.isEmpty)
-        store.saveError = nil
-        first.controller.currentStatus = .none
-        _ = await first.refresher.refresh(trigger: .clockTick, at: inBlock1)
-        let restarted = try rig(store: store)
-        let outcome = await restarted.refresher.refresh(trigger: .appLaunch, at: inBlock1)
-        #expect(outcome.liveActivity?.action == .suppressed)
-        #expect(store.stored == [block1ID])
-    }
-
-    @Test("a swipe observed at the next block boundary belongs to the block last started")
+    @Test("a swipe at the next block boundary does not hide the next block")
     func immediateSwipeDoesNotDismissNextBlock() async throws {
         let r = try rig()
         _ = await r.refresher.refresh(trigger: .clockTick, at: inBlock1)
         r.controller.currentStatus = .dismissed
         let next = await r.refresher.refresh(trigger: .clockTick, at: inBlock2)
-        #expect(r.store.stored == [block1ID])
+        #expect(r.store.stored.isEmpty)
         #expect(next.liveActivity?.action == .started)
         #expect(next.liveActivity?.content?.blockID == "2026-11-20#2")
     }

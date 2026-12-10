@@ -28,10 +28,9 @@ enum LiveActivityHost {
         identityResolver: { content in
             guard let feed = cachedFeed() else { return nil }
             return BlockDismissal.resolve(blockID: content.blockID, feedData: feed.body)?.identity
-        },
-        onDismissed: { content, identity, activityID in
-            await persistSwipe(content: content, identity: identity, activityID: activityID)
         })
+    // No onDismissed: a swipe records no per-block dismissal (rolled back 2026-12-10). Only Done,
+    // Skipped and Failed dismiss a block, through the tap bridge below.
 
     /// The planner for `Refresher(liveActivity:)`. It decides starts, updates and ends from each refresh.
     nonisolated static let planner = LiveActivityPlanner(controller: controller, swipeReportable: swipeReportable,
@@ -126,22 +125,4 @@ enum LiveActivityHost {
         await controller.publish(state, expectedRevision: revision)
     }
 
-    /// Use the identity captured while the block was displayed, so a row edit cannot redirect a swipe.
-    nonisolated private static func persistSwipe(content: LiveActivityContentState,
-                                                 identity: BlockIdentity?, activityID: String) async -> Bool {
-        let feed = cachedFeed()?.body
-        guard let dismissed = identity else {
-            // With no original identity, a task now on the old row may be unrelated. Never guess.
-            LabHubLog.shared.warning(.activity, "dismissed activity has no captured block identity")
-            return false
-        }
-        do {
-            try await planner.dismiss(identity: dismissed, feedData: feed, observationID: "swipe:" + activityID)
-            await reconcileDismissalPhoneState()
-            return true
-        } catch {
-            LabHubLog.shared.error(.activity, "swipe dismissal could not be saved (\(type(of: error))); will retry")
-            return false
-        }
-    }
 }

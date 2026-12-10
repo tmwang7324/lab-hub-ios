@@ -73,7 +73,8 @@ actor ActivityKitController: LiveActivityController {
         if let data = defaults.data(forKey: Self.snapshotsKey) {
             if let saved = try? JSONDecoder().decode(SnapshotStorage.self, from: data) {
                 displayedBlocks = saved.displayed
-                pendingDismissals = saved.pending
+                // Swipes no longer record a dismissal (2026-12-10), so pending swipes from an older build
+                // are dropped, never replayed.
             } else {
                 // Unreadable snapshots would block every later save. Drop them: the activities still showing
                 // are captured again from their content, and an unknown one abstains (no guessed identity).
@@ -177,12 +178,8 @@ actor ActivityKitController: LiveActivityController {
             // when the push was sent. Only reuse a matching snapshot, never today's row lookup.
             capture(content, for: id)
             clearDismissalIfNewBlock(content, for: id)
-            if Activity.activities.first(where: { $0.id == id })?.activityState == .dismissed,
-               let shown = displayedBlocks[id], shown.identity != nil {
+            if Activity.activities.first(where: { $0.id == id })?.activityState == .dismissed {
                 userDismissed = true
-                pendingDismissals[id] = shown
-                saveSnapshots()
-                Task { await self.savePendingDismissal(id: id) }
             }
         }
         if startDates()[id] == nil {
@@ -215,11 +212,8 @@ actor ActivityKitController: LiveActivityController {
             userDismissed = true
             // Its own content remains available even if Activity.activities no longer contains this id.
             capture(content, for: id)
-            // Only a swipe with a known identity can be saved; one without stays unattributed (as in observe()).
-            if let snapshot = displayedBlocks[id], snapshot.identity != nil { pendingDismissals[id] = snapshot }
-            saveSnapshots()
+            // A swipe is reported as `dismissed` for this session only; it records no per-block dismissal.
             log.info(.activity, "the activity was dismissed from the lock screen")
-            await savePendingDismissal(id: id)
         }
         endingIDs.remove(id)
         displayedBlocks[id] = nil
