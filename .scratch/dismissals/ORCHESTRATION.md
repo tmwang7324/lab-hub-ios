@@ -6,7 +6,7 @@ Status: running
 Tests by: claude
 Tests PR: #44, claude/dismissals-layer-2-tests (explicit handoff; supplied tests preserved)
 Contract PR: #43, claude/dismissals-layer-1 (reported 424 passing tests; independently reviewed, not merged here)
-Batch PR: pending
+Batch PR: #45, codex/persistent-block-dismissals (stacked on #44)
 Codex review: independent adversarial subagent in this session; no external watcher assumed
 
 ## Layers
@@ -40,3 +40,23 @@ Codex review: independent adversarial subagent in this session; no external watc
 - This Linux environment has no swift/xcodebuild; no new Swift test/build pass is claimed. Mac verification remains required.
 - Current vault baseline d5826580d13626f5f05c346e22dd20b764288f06: 127 Python tests pass. Git fetch credentials unavailable; gh API works, so publication uses a tree based on the exact full vault base.
 - Existing runtime swipe detection remains a real-phone check (#23 test4); swipeReportable stays false.
+
+## Layer 2 council
+
+Reviewed cfe1717..5aa15ae; vault b160312..d9cd13f. Three independent general-purpose reviewers (Standards, Spec, adversarial), separate council. Native Claude agent types/external watcher unavailable. Full reports are local in code review/2026-12-09-dismissals-batch.md and will be posted on PR45 for Claude.
+
+| Council | Sources | Decision | Status |
+|---|---|---|---|
+| C1 | S1, X2 | fix, authoritative observed identity before next candidate | fixed 795156f |
+| C2 | S2, P3 | fix, persist/retain displayed snapshot and abstain unknown associations | controller fixed 6ce10c0, residual core follow-up pending |
+| C3 | P1, X3 | fix, defer starts on unreadable state | fixed 795156f |
+| C4 | P2, X1 | fix, predecessor suppression independent of work-hold | fixed 795156f |
+| C5 | P4 | fix via additive contract issue46; optional cardinality + atomic authoritative recording revision | phone partial 795156f; vault 8b5254b/PR9, 156 tests pass; recording follow-up pending |
+
+Orchestrator overrides council C5 ask: #46 is a necessary additive implementation contract fix within authorized spec37, with no stable-UUID/product identity change. Supplied/all pre-existing Swift tests remain unchanged.
+
+### Layer 2 accepted (subject to Mac verification)
+
+Council verification at89c2958: C1–C5 fixed; C2 residual raw-row capture and C5 fresh-action/stale-writer conflict resolved in89c2958. Optional recording provenance stays internal; vault needs only original_task_count in the single reported identity. Vault156 tests pass; Swift/build unavailable. Proceed to#42. No findings left by choice.
+
+Companion vault PR: https://github.com/tmwang7324/Obsidian-Notes/pull/9, remote204cb30.

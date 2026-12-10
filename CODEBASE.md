@@ -31,6 +31,14 @@
 - `Sources/LabHubCore/BlockLookup.swift`: `taskText(blockID:feedData:)`, the real task text from the cached feed, private blocks included (never "Busy"): the one place a tap finds its text, so the app and the Live Activity build the same event.
 - `Sources/labhub-moment/main.swift`: CLI over `Moment.resolve`; switches over every `Moment` case, so a new case breaks it.
 
+## Persistent block dismissal (spec #37, ADR 0006)
+- `Sources/LabHubCore/BlockDismissal.swift`: `resolve(blockID:feedData:)` reads real task text only to create a digest; `isDismissed` matches date/digest/row with optional original duplicate count. `BlockIdentity` equality/hash stay three-field identity; optional `original_task_count` and internal `dismissal_revision` are evidence, not a UUID.
+- `Sources/LabHubCore/AppGroupDismissalStore.swift`: `block-dismissals.json` and separate `block-dismissals.lock`; atomic merge/write under `flock`. `record(_:)` assigns an authoritative task-group revision so a fresh dismissal supersedes changed duplicate history and stale saves cannot revive it. No wall-clock-date cleanup of the final dismissal.
+- `Sources/LabHubCore/LiveActivityPlan.swift`: configured planners use `plan(...feedData:)`, load dismissal storage every refresh and defer operations when unreadable. `dismiss(identity:feedData:)` records before ending only a matching tracker. `Refresher.swift` supplies the exact cached feed bytes used for Moment resolution. Unconfigured planners retain the legacy rule for existing callers.
+- `Sources/LabHubCore/WorkBlockHold.swift`: reconstructs the latest started unanswered work block after its end, including Missed, until another work/break starts. It never changes Moment or app/widget timeline semantics; no grace deadline.
+- `Sources/LabHubCore/DisplayedActivitySnapshot.swift` + `App/LiveActivity/ActivityKitController.swift`: trusted displayed identities/pending swipes persist in UserDefaults `LiveActivityDisplayedSnapshots`; unchanged content/stale callbacks preserve original identity. Existing push-started activities without a trusted snapshot abstain instead of guessing from a current row. Real-phone check #23 test4 remains required.
+- Vault `.github/scripts/live_activity_tick.py`: `choose` remains time-only; `plan_pushes` adds unanswered-work hold and latest-predecessor gap suppression. Optional `dismissed_block` with digest/count is authoritative even with `swipe_reportable: false`. Missing count is legacy data with no historical duplicate evidence. `log_block.py` already permits terminal events to replace Missed; `test_event_replaces_missed` covers all three responses.
+
 ## Test helpers (`LabHubCore/Tests/LabHubCoreTests/`)
 - `Fixture.swift`: `Fixture.data(_:)`, `Fixture.mutated/edited/mutatedDays/mutatedBlocks/mutatedBlock/mutatedFirstBlock`, `Fixture.withPrivateBlock(_:id:)`, `ny("2026-11-20 10:00")`
 - `LogRecorder.swift`: `LogRecorder().log`, `.messages(level, category)`
