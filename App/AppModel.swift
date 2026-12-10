@@ -71,6 +71,11 @@ final class AppModel {
                 state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
                 state.notice = "Can't mark this block yet: today's plan isn't loaded. Pull down to refresh."
             }
+            if result == .notSaved {
+                state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
+            } else if result != nil, await EventQueueHost.hasPendingDismissal() {
+                state.notice = "Your tap is saved. Its tracker could not be dismissed yet; the app will retry."
+            }
             state.sendProblem = await EventQueueHost.shared.lastProblem
         }
     }
@@ -127,6 +132,8 @@ final class AppModel {
     func refresh(_ trigger: RefreshTrigger, at instant: Date = .now) async {
         let ticket = nextTicket
         nextTicket += 1
+        // Install/replay safely queued dismissals before the planner considers starting a tracker.
+        await LiveActivityHost.prepare()
         let outcome = await refresher.refresh(trigger: trigger, at: instant)
         // Read before the guard and assigned together with the Moment below, with no suspension in between,
         // so the card and the timeline always come from the same refresh.

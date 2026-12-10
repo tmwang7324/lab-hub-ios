@@ -43,6 +43,10 @@ public actor EventQueue {
 
     private let store: any BlockEventStore
     private let sender: any BlockEventSender
+    private let onPersisted: (@Sendable (BlockEvent) async -> Bool)?
+    private var durableEventIDs: Set<UUID>
+    private var notifiedEventIDs: Set<UUID> = []
+    private var notificationTasks: [UUID: (token: UUID, task: Task<Bool, Never>)] = [:]
     private let log: LabHubLog
 
     private var events: [BlockEvent]
@@ -67,20 +71,27 @@ public actor EventQueue {
     /// that works. The screen says so while events are waiting.
     public private(set) var saveFailed = false
 
+    /// The last local dismissal callback failed. Delivery continues; the host retains a durable retry.
+    public private(set) var dismissalFailed = false
+
     /// Why the last send failed, or `nil` when the last send worked (or none has run).
     public private(set) var lastProblem: SendProblem?
 
-    public init(store: any BlockEventStore, sender: any BlockEventSender, log: LabHubLog = .shared) {
+    public init(store: any BlockEventStore, sender: any BlockEventSender,
+                onPersisted: (@Sendable (BlockEvent) async -> Bool)? = nil, log: LabHubLog = .shared) {
         self.store = store
         self.sender = sender
+        self.onPersisted = onPersisted
         self.log = log
         do {
             let loaded = try store.load()
             events = loaded
+            durableEventIDs = Set(loaded.map(\.eventID))
             storeUnread = false
             if !loaded.isEmpty { log.info(.activity, "event queue loaded \(loaded.count) waiting event(s)") }
         } catch {
             events = []
+            durableEventIDs = []
             storeUnread = true
             log.error(.activity, "event queue could not read its store (\(type(of: error))); holding until it can")
         }
@@ -103,8 +114,10 @@ public actor EventQueue {
     /// A block that already has a tap waiting is not tapped twice: the first tap wins, and the new one is
     /// ignored (the vault would otherwise apply both and keep the later Actual end, story 12).
     @discardableResult
-    public func markBlock(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async -> EnqueueResult {
-        let result = await enqueue(blockID: blockID, taskText: taskText, status: status, note: note, at: at)
+    public func markBlock(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date,
+                          originalTaskCount: Int? = nil) async -> EnqueueResult {
+        let result = await enqueue(blockID: blockID, taskText: taskText, status: status, note: note, at: at,
+                                   originalTaskCount: originalTaskCount)
         await drain()
         return result
     }
@@ -115,20 +128,27 @@ public actor EventQueue {
     /// is queued in memory only (see `EnqueueResult`). A new tap on a block whose event is held back replaces
     /// that event: the person has answered again.
     @discardableResult
-    public func enqueue(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date) async -> EnqueueResult {
+    public func enqueue(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date,
+                        originalTaskCount: Int? = nil) async -> EnqueueResult {
         reloadIfNeeded()
-        if active.contains(where: { $0.blockID == blockID }) {
+        if let existing = active.first(where: { $0.blockID == blockID }) {
             log.info(.activity, "block \(blockID) already has a tap waiting; ignoring this one")
-            return .duplicate
+            if !durableEventIDs.contains(existing.eventID) { persist() }
+            let wasDurable = durableEventIDs.contains(existing.eventID)
+            await notifyPersistedEvents()
+            publish()
+            return wasDurable ? .duplicate : .notSaved
         }
         for old in events where old.blockID == blockID && heldBackIDs.contains(old.eventID) {
             heldBackIDs.remove(old.eventID)
             events.removeAll { $0.eventID == old.eventID }
             log.info(.activity, "new tap on block \(blockID) replaces the event that was held back")
         }
-        let event = BlockEvent(eventID: UUID(), blockID: blockID, taskText: taskText, status: status, tappedAt: at, note: note)
+        let event = BlockEvent(eventID: UUID(), blockID: blockID, taskText: taskText, status: status, tappedAt: at,
+                               note: note, originalTaskCount: originalTaskCount)
         events.append(event)
         let saved = persist()
+        await notifyPersistedEvents()
         publish()
         log.info(.activity, "block \(blockID) marked \(status.rawValue); \(active.count) waiting")
         return saved ? .saved : .notSaved
@@ -144,6 +164,8 @@ public actor EventQueue {
         defer { draining = false }
 
         while let event = active.first {
+            // A previous removal may have saved taps that were only in memory before.
+            await notifyPersistedEvents()
             do {
                 try await sender.send(event)
             } catch {
@@ -171,6 +193,13 @@ public actor EventQueue {
         }
     }
 
+    /// Replays safely saved taps after startup or local-dismissal recovery. This never sends to the vault.
+    public func replayPersistedEvents() async {
+        reloadIfNeeded()
+        await notifyPersistedEvents()
+        publish()
+    }
+
     /// The waiting count now, then again whenever it changes. For the screen's "still waiting" line.
     public func pendingCounts() -> AsyncStream<Int> {
         let id = UUID()
@@ -196,6 +225,28 @@ public actor EventQueue {
     }
 
     // MARK: - Private
+
+    /// Callback attempts for the same event share one task across actor reentrancy. A successful
+    /// notification is not repeated in this process; the host also records stable event receipts.
+    private func notifyPersistedEvents() async {
+        guard let onPersisted else { return }
+        var attempted: Set<UUID> = []
+        while let event = events.first(where: { durableEventIDs.contains($0.eventID)
+            && !notifiedEventIDs.contains($0.eventID) && !attempted.contains($0.eventID) }) {
+            attempted.insert(event.eventID)
+            let notification: (token: UUID, task: Task<Bool, Never>)
+            if let current = notificationTasks[event.eventID] { notification = current } else {
+                notification = (UUID(), Task { await onPersisted(event) })
+                notificationTasks[event.eventID] = notification
+            }
+            let succeeded = await notification.task.value
+            if notificationTasks[event.eventID]?.token == notification.token {
+                notificationTasks[event.eventID] = nil
+            }
+            if succeeded { notifiedEventIDs.insert(event.eventID) }
+            dismissalFailed = !succeeded
+        }
+    }
 
     private func stopWatching(_ id: UUID) {
         watchers[id] = nil
@@ -231,6 +282,7 @@ public actor EventQueue {
         guard !storeUnread else { saveFailed = true; return false }
         do {
             try store.save(events)
+            durableEventIDs = Set(events.map(\.eventID))
             saveFailed = false
             return true
         } catch {
@@ -246,6 +298,7 @@ public actor EventQueue {
         do {
             let stored = try store.load()
             events = stored + events.filter { event in !stored.contains { $0.eventID == event.eventID } }
+            durableEventIDs.formUnion(stored.map(\.eventID))
             storeUnread = false
             log.info(.activity, "event queue read its store after a failure; \(events.count) waiting")
             persist()
@@ -253,5 +306,114 @@ public actor EventQueue {
         } catch {
             log.error(.activity, "event queue still can't read its store (\(type(of: error)))")
         }
+    }
+}
+
+/// The local consequence of a safely queued tap. No task text or note is needed to retry dismissal.
+public struct QueuedBlockDismissal: Codable, Equatable, Sendable {
+    public let eventID: UUID
+    public let identity: BlockIdentity
+
+    public init?(event: BlockEvent) {
+        let parts = event.blockID.split(separator: "#", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, let row = Int(parts[1]), row > 0 else { return nil }
+        eventID = event.eventID
+        identity = BlockIdentity(planDate: String(parts[0]), taskText: event.taskText, row: row,
+                                 originalTaskCount: event.originalTaskCount)
+    }
+}
+
+/// Bridges the shared queue to the app's ActivityKit host. A failed local dismissal remains durable
+/// even if vault delivery has already removed its event. The handler uses eventID as an atomic store
+/// receipt: a crash after recording dismissal but before saving this acknowledgement is safe to replay.
+public actor TapDismissalBridge {
+    public static let fileName = "block-tap-dismissals.json"
+    private struct Ledger: Codable {
+        var pending: [QueuedBlockDismissal] = []
+        var completed: [UUID] = []
+    }
+    private let directory: URL
+    private let log: LabHubLog
+    private var handler: (@Sendable (QueuedBlockDismissal) async -> Bool)?
+    private var processing: Set<UUID> = []
+
+    public init(directory: URL, log: LabHubLog = .shared) {
+        self.directory = directory
+        self.log = log
+    }
+
+    public func install(_ handler: @escaping @Sendable (QueuedBlockDismissal) async -> Bool) {
+        self.handler = handler
+    }
+
+    public func apply(_ event: BlockEvent) async -> Bool {
+        guard let request = QueuedBlockDismissal(event: event) else { return false }
+        do {
+            var ledger = try read()
+            if ledger.completed.contains(request.eventID) { return true }
+            if !ledger.pending.contains(where: { $0.eventID == request.eventID }) {
+                ledger.pending.append(request)
+                try save(ledger)
+            }
+        } catch {
+            report(error)
+            return false
+        }
+        return await process(request.eventID)
+    }
+
+    /// Called at startup and before a refresh, independently of whether the tap is still queued.
+    public func retryPending() async {
+        do {
+            let pending = try read().pending
+            for request in pending { _ = await process(request.eventID) }
+        } catch { report(error) }
+    }
+
+    public func hasPending() -> Bool {
+        do {
+            let ledger = try read()
+            return !ledger.pending.isEmpty
+        } catch { return true }
+    }
+
+    private func process(_ eventID: UUID) async -> Bool {
+        guard !processing.contains(eventID), let handler else { return false }
+        let request: QueuedBlockDismissal
+        do {
+            let ledger = try read()
+            if ledger.completed.contains(eventID) { return true }
+            guard let pending = ledger.pending.first(where: { $0.eventID == eventID }) else { return true }
+            request = pending
+        } catch { report(error); return false }
+        processing.insert(eventID)
+        defer { processing.remove(eventID) }
+        guard await handler(request) else { return false }
+        do {
+            // The actor may have accepted another request while the handler suspended.
+            var ledger = try read()
+            ledger.pending.removeAll { $0.eventID == eventID }
+            if !ledger.completed.contains(eventID) { ledger.completed.append(eventID) }
+            try save(ledger)
+            return true
+        } catch { report(error); return false }
+    }
+
+    private func read() throws -> Ledger {
+        let data: Data
+        do { data = try Data(contentsOf: directory.appendingPathComponent(Self.fileName)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return Ledger()
+        }
+        return try JSONDecoder().decode(Ledger.self, from: data)
+    }
+
+    private func save(_ ledger: Ledger) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(ledger).write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)
+    }
+
+    private func report(_ error: Error) {
+        log.error(.activity, "queued dismissal retry could not be saved or read (\(type(of: error)))")
     }
 }
