@@ -319,11 +319,15 @@ actor ActivityKitController: LiveActivityController {
 
     func publicationRevision() -> UInt64 { phonePublicationRevision }
 
-    /// Conditional refresh publication cannot overwrite a newer authoritative tap/swipe result.
-    func publish(_ proposed: LiveActivityPhoneState, expectedRevision: UInt64? = nil,
-                 authoritative: Bool = false) {
+    /// Reserve before authoritative planning, so later callbacks invalidate earlier in-flight results.
+    func beginAuthoritativePublication() -> UInt64 {
+        phonePublicationRevision &+= 1
+        return phonePublicationRevision
+    }
+
+    /// Conditional publication cannot overwrite a newer authoritative tap/swipe result.
+    func publish(_ proposed: LiveActivityPhoneState, expectedRevision: UInt64? = nil) {
         if let expectedRevision, expectedRevision != phonePublicationRevision { return }
-        if authoritative { phonePublicationRevision &+= 1 }
         // A refresh can finish after the user swiped. Check ActivityKit before accepting its earlier
         // running result, otherwise it would erase the dismissal just saved by the swipe handler.
         var state = proposed.activity == .running && running().isEmpty ? phoneState() : proposed
