@@ -97,4 +97,13 @@ struct DismissalIdentityHistoryTests {
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(BlockIdentity.self, from: bytes) }
     }
 
+    @Test func phoneStateEqualityIncludesMetadataEnrichment() {
+        let legacy = LiveActivityPhoneState(activity: .dismissed, startedAt: nil, swipeReportable: true,
+                                           dismissedBlock: identity(row: 1, count: nil))
+        let enriched = LiveActivityPhoneState(activity: .dismissed, startedAt: nil, swipeReportable: true,
+                                             dismissedBlock: identity(row: 1, count: 2))
+        #expect(legacy != enriched)
+        #expect(legacy.dismissedBlock == enriched.dismissedBlock)
+    }
+
 }

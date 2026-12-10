@@ -220,6 +220,13 @@ public struct LiveActivityPhoneState: Equatable, Sendable {
         self.dismissedBlock = dismissedBlock
     }
 
+    /// Metadata enrichment must reach the vault even though it does not change block identity.
+    public static func == (lhs: LiveActivityPhoneState, rhs: LiveActivityPhoneState) -> Bool {
+        lhs.activity == rhs.activity && lhs.startedAt == rhs.startedAt
+            && lhs.swipeReportable == rhs.swipeReportable && lhs.dismissedBlock == rhs.dismissedBlock
+            && lhs.dismissedBlock?.originalTaskCount == rhs.dismissedBlock?.originalTaskCount
+    }
+
     /// The JSON the Action reads. `started_at` is ISO 8601 with a numeric UTC offset (never `Z`),
     /// because the Action drops a time without an offset. New York by default, like the vault.
     public func jsonData(timeZone: TimeZone = TimeZone(identifier: "America/New_York") ?? .current) -> Data {
