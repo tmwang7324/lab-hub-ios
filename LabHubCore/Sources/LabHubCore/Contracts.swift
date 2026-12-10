@@ -249,16 +249,43 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
     public let planDate: String
     public let taskDigest: String
     public let row: Int
+    /// Number of same-task blocks when this dismissal was captured. Legacy records have no history.
+    /// This is matching evidence, not part of the three-field block identity.
+    public let originalTaskCount: Int?
 
-    public init(planDate: String, taskDigest: String, row: Int) {
+    public init(planDate: String, taskDigest: String, row: Int, originalTaskCount: Int? = nil) {
         self.planDate = planDate
         self.taskDigest = taskDigest
         self.row = row
+        self.originalTaskCount = originalTaskCount
     }
 
     /// The identity of a block from its plan date (`YYYY-MM-DD`), task text and row.
-    public init(planDate: String, taskText: String, row: Int) {
-        self.init(planDate: planDate, taskDigest: Self.digest(of: taskText), row: row)
+    public init(planDate: String, taskText: String, row: Int, originalTaskCount: Int? = nil) {
+        self.init(planDate: planDate, taskDigest: Self.digest(of: taskText), row: row,
+                  originalTaskCount: originalTaskCount)
+    }
+
+    public static func == (lhs: BlockIdentity, rhs: BlockIdentity) -> Bool {
+        lhs.planDate == rhs.planDate && lhs.taskDigest == rhs.taskDigest && lhs.row == rhs.row
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(planDate)
+        hasher.combine(taskDigest)
+        hasher.combine(row)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        planDate = try container.decode(String.self, forKey: .planDate)
+        taskDigest = try container.decode(String.self, forKey: .taskDigest)
+        row = try container.decode(Int.self, forKey: .row)
+        originalTaskCount = try container.decodeIfPresent(Int.self, forKey: .originalTaskCount)
+        if let originalTaskCount, originalTaskCount <= 0 {
+            throw DecodingError.dataCorruptedError(forKey: .originalTaskCount, in: container,
+                                                   debugDescription: "task count must be positive")
+        }
     }
 
     /// Lowercase hex SHA-256 of the task text, trimmed of surrounding whitespace.
@@ -269,6 +296,7 @@ public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case planDate = "plan_date", taskDigest = "task_digest", row
+        case originalTaskCount = "original_task_count"
     }
 }
 
