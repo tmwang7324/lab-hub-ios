@@ -9,6 +9,7 @@
 // log-block.yml workflow_dispatch string inputs: event_id, block_id, task_text, status
 // (done|failed|skipped), tapped_at (ISO 8601 with UTC offset), note (may be empty).
 
+import CryptoKit
 import Foundation
 
 // MARK: - Feed transport
@@ -238,4 +239,41 @@ public protocol BlockEventSender: Sendable {
 public protocol BlockEventStore: Sendable {
     func load() throws -> [BlockEvent]
     func save(_ events: [BlockEvent]) throws
+}
+
+// MARK: - Per-block dismissal (ADR 0006, #38)
+
+/// Names one block for the dismissal rule: plan date, a SHA-256 digest of the task text, and the
+/// block's original row as a tie-breaker. The task text itself is never held (ADR 0004: public repo).
+public struct BlockIdentity: Equatable, Hashable, Codable, Sendable {
+    public let planDate: String
+    public let taskDigest: String
+    public let row: Int
+
+    public init(planDate: String, taskDigest: String, row: Int) {
+        self.planDate = planDate
+        self.taskDigest = taskDigest
+        self.row = row
+    }
+
+    /// The identity of a block from its plan date (`YYYY-MM-DD`), task text and row.
+    public init(planDate: String, taskText: String, row: Int) {
+        self.init(planDate: planDate, taskDigest: Self.digest(of: taskText), row: row)
+    }
+
+    /// Lowercase hex SHA-256 of the task text, trimmed of surrounding whitespace.
+    public static func digest(of taskText: String) -> String {
+        let trimmed = taskText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SHA256.hash(data: Data(trimmed.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case planDate = "plan_date", taskDigest = "task_digest", row
+    }
+}
+
+/// Remembers which blocks the user dismissed, across app and phone restarts.
+public protocol DismissalStore: Sendable {
+    func load() throws -> [BlockIdentity]
+    func save(_ blocks: [BlockIdentity]) throws
 }

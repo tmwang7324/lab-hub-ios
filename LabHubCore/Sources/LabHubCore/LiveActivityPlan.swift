@@ -207,18 +207,25 @@ public struct LiveActivityPhoneState: Equatable, Sendable {
     /// Whether this phone can tell a swipe from an ended activity. When `false` the Action treats
     /// `dismissed` as `none`.
     public let swipeReportable: Bool
+    /// The block the user dismissed, if any (`dismissed_block`; ADR 0006). Only a digest of the task.
+    public let dismissedBlock: BlockIdentity?
 
-    public init(activity: Activity, startedAt: Date?, swipeReportable: Bool) {
+    public init(activity: Activity, startedAt: Date?, swipeReportable: Bool, dismissedBlock: BlockIdentity? = nil) {
         self.activity = activity
         self.startedAt = startedAt
         self.swipeReportable = swipeReportable
+        self.dismissedBlock = dismissedBlock
     }
 
     /// The JSON the Action reads. `started_at` is ISO 8601 with a numeric UTC offset (never `Z`),
     /// because the Action drops a time without an offset. New York by default, like the vault.
     public func jsonData(timeZone: TimeZone = TimeZone(identifier: "America/New_York") ?? .current) -> Data {
         let started: Any = startedAt.map { Self.text($0, in: timeZone) } ?? NSNull()
-        let object: [String: Any] = ["activity": activity.rawValue, "started_at": started, "swipe_reportable": swipeReportable]
+        var object: [String: Any] = ["activity": activity.rawValue, "started_at": started, "swipe_reportable": swipeReportable]
+        if let dismissedBlock {
+            object["dismissed_block"] = ["plan_date": dismissedBlock.planDate, "task_digest": dismissedBlock.taskDigest,
+                                         "row": dismissedBlock.row] as [String: Any]
+        }
         // Safe: strings, a bool and null always serialise.
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
