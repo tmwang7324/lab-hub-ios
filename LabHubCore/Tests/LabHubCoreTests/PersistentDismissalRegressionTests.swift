@@ -162,4 +162,42 @@ struct PersistentDismissalRegressionTests {
         #expect(outcome.phoneState.dismissedBlock?.row == 9)
     }
 
+    @Test("a direct planner without feed bytes keeps the prior dismissal identity through a gap")
+    func noFeedGapReportsPreviousIdentity() async throws {
+        let r = try rig(store: FakeDismissalStore(blocks: [block1ID]))
+        let waiting = Moment.waiting(text: "Task 2", blockID: "2026-11-20#2", start: ny("2026-11-20 10:40"),
+                                     end: ny("2026-11-20 11:10"))
+        let gapOutcome = await r.planner.plan(moment: waiting, trigger: .appLaunch, at: gap)
+        #expect(gapOutcome.action == .suppressed)
+        #expect(gapOutcome.phoneState.dismissedBlock == block1ID)
+        #expect(r.changes.isEmpty)
+        let next = Moment.inBlock(text: "Task 2", blockID: "2026-11-20#2", start: ny("2026-11-20 10:40"),
+                                  end: ny("2026-11-20 11:10"))
+        let nextOutcome = await r.planner.plan(moment: next, trigger: .clockTick, at: inBlock2)
+        #expect(nextOutcome.action == .started)
+        #expect(nextOutcome.phoneState.dismissedBlock == nil)
+    }
+
+    @Test("a remote push cannot keep an already-dismissed block running")
+    func pushedDismissedTrackerIsEnded() async throws {
+        let current = LiveActivityContentState(blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"),
+                                               end: ny("2026-11-20 10:30"), kind: .work, phase: .block)
+        let r = try rig(status: .active(current), store: FakeDismissalStore(blocks: [block1ID]))
+        let outcome = await r.refresher.refresh(trigger: .clockTick, at: inBlock1)
+        #expect(outcome.liveActivity?.action == .ended)
+        #expect(outcome.liveActivity?.phoneState.dismissedBlock == block1ID)
+        #expect(r.changes == [.end])
+    }
+
+    @Test("suppressing a prior block never ends a different active tracker")
+    func priorDismissalLeavesDifferentActiveTrackerAlone() async throws {
+        let next = LiveActivityContentState(blockID: "2026-11-20#2", start: ny("2026-11-20 10:40"),
+                                            end: ny("2026-11-20 11:10"), kind: .work, phase: .block)
+        let r = try rig(status: .active(next), store: FakeDismissalStore(blocks: [block1ID]))
+        let prior = Moment.inBlock(text: "Task 1", blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"),
+                                   end: ny("2026-11-20 10:30"))
+        _ = await r.planner.plan(moment: prior, trigger: .clockTick, at: inBlock1)
+        #expect(r.changes.isEmpty)
+    }
+
 }
