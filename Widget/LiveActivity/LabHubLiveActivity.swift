@@ -40,7 +40,7 @@ struct LabHubLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if shown.showsButtons {
-                        LiveActivityButtons(blockID: shown.blockID)
+                        LiveActivityButtons(blockID: shown.blockID, expectedIdentity: shown.expectedIdentity)
                     } else if let detail = shown.detail {
                         Text(detail).font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -112,7 +112,7 @@ struct LiveActivityLockScreenView: View {
                 }
             }
             if presentation.showsButtons {
-                LiveActivityButtons(blockID: presentation.blockID)
+                LiveActivityButtons(blockID: presentation.blockID, expectedIdentity: presentation.expectedIdentity)
                     .padding(.top, 2)
             }
         }
@@ -125,12 +125,13 @@ struct LiveActivityLockScreenView: View {
 /// Done and Skipped run in the app and queue the tap; Failed opens the app to the what-happened form.
 struct LiveActivityButtons: View {
     let blockID: String
+    let expectedIdentity: BlockIdentity?
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(intent: DoneIntent(blockID: blockID)) { pill("Done") }
-            Button(intent: FailedIntent(blockID: blockID)) { pill("Failed") }
-            Button(intent: SkippedIntent(blockID: blockID)) { pill("Skipped") }
+            Button(intent: DoneIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Done") }
+            Button(intent: FailedIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Failed") }
+            Button(intent: SkippedIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Skipped") }
         }
         .buttonStyle(.plain)
     }

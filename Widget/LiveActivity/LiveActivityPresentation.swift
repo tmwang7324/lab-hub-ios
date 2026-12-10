@@ -22,6 +22,8 @@ struct LiveActivityPresentation: Equatable {
     var isFeedStale: Bool
     var blockID: String
     var isCantRefresh: Bool
+    /// Captured from the same feed bytes as the title, so a later cache edit cannot redirect a tap.
+    var expectedIdentity: BlockIdentity? = nil
 
     // MARK: Building it
 
@@ -39,7 +41,10 @@ struct LiveActivityPresentation: Equatable {
         }
         let looked = LiveActivityPlan.text(for: content, cachedFeed: cachedFeed, at: now, timeZone: timeZone)
         let ended = activityEnded || now >= content.end
-        let buttons = LiveActivityPlan.showsButtons(for: content)
+        let expectedIdentity = looked.fetchRequested ? nil : cachedFeed.flatMap {
+            BlockDismissal.resolve(blockID: content.blockID, feedData: $0)?.identity
+        }
+        let buttons = LiveActivityPlan.showsButtons(for: content) && expectedIdentity != nil
         let endTime = LiveActivityPlan.clock(content.end, in: timeZone)
         let startTime = LiveActivityPlan.clock(content.start, in: timeZone)
 
@@ -64,7 +69,7 @@ struct LiveActivityPresentation: Equatable {
         }
         return LiveActivityPresentation(label: label, title: looked.text, detail: detail, countdownEnd: countdown,
                                         showsButtons: buttons, isFeedStale: looked.isStale,
-                                        blockID: content.blockID, isCantRefresh: false)
+                                        blockID: content.blockID, isCantRefresh: false, expectedIdentity: expectedIdentity)
     }
 
     /// "Next: <text> · <time>" for what follows an ended block, from the cache with the private rule.
