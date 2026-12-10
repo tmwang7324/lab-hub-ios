@@ -42,26 +42,37 @@ private let block1ID = BlockIdentity(planDate: "2026-11-20", taskText: "Task 1",
 
 @Suite("Live Activity: per-block dismissal")
 struct LiveActivityDismissalTests {
-    @Test("a swipe hides only that block; launching again does not bring it back")
-    func swipeSuppressesOnlyThatBlock() async throws {
-        let r = try rig(status: .dismissed)
+    // Swipes were rolled back on 2026-12-10: a swipe records no per-block dismissal. Only Done, Skipped
+    // and Failed do. A swipe hides the tracker until the app is next opened, as before ADR 0006.
+    @Test("a swipe saves nothing and hides the tracker only until the app is opened")
+    func swipeIsNotAPerBlockDismissal() async throws {
+        let block1 = LiveActivityContentState(blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"),
+                                              end: ny("2026-11-20 10:30"), kind: .work, phase: .block)
+        let r = try rig(status: .active(block1))
         _ = await r.refresher.refresh(trigger: .clockTick, at: inBlock1)
+        r.controller.currentStatus = .dismissed
+        let swiped = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:01"))
+        #expect(swiped.liveActivity?.action == .suppressed)
+        #expect(swiped.liveActivity?.phoneState.dismissedBlock == nil)
         r.controller.currentStatus = .none
-        let launch = await r.refresher.refresh(trigger: .appLaunch, at: ny("2026-11-20 10:05"))
+        _ = await r.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:02"))
         #expect(r.changes.isEmpty)
-        #expect(launch.liveActivity?.action == .suppressed)
-        #expect(launch.liveActivity?.phoneState.dismissedBlock == block1ID)
+        #expect(r.store.stored.isEmpty)
+        _ = await r.refresher.refresh(trigger: .appLaunch, at: ny("2026-11-20 10:05"))
+        #expect(r.changes == [.start(block1)])
     }
 
-    @Test("the dismissal is saved and a new planner after a restart still honors it")
-    func dismissalSurvivesRestart() async throws {
-        let first = try rig(status: .dismissed)
+    @Test("a swipe is not remembered after a restart")
+    func swipeIsForgottenAfterRestart() async throws {
+        let block1 = LiveActivityContentState(blockID: "2026-11-20#1", start: ny("2026-11-20 09:30"),
+                                              end: ny("2026-11-20 10:30"), kind: .work, phase: .block)
+        let first = try rig(status: .active(block1))
         _ = await first.refresher.refresh(trigger: .clockTick, at: inBlock1)
-        #expect(first.store.stored == [block1ID])
+        first.controller.currentStatus = .dismissed
+        _ = await first.refresher.refresh(trigger: .clockTick, at: ny("2026-11-20 10:01"))
         let second = try rig(store: first.store)
         let outcome = await second.refresher.refresh(trigger: .appLaunch, at: ny("2026-11-20 10:05"))
-        #expect(second.changes.isEmpty)
-        #expect(outcome.liveActivity?.action == .suppressed)
+        #expect(outcome.liveActivity?.action == .started)
     }
 
     @Test("the next block starts its own tracker")
@@ -79,7 +90,7 @@ struct LiveActivityDismissalTests {
         #expect(r.changes.isEmpty)
     }
 
-    @Test("the final block stays suppressed after a swipe")
+    @Test("the final block stays suppressed after a button dismissal")
     func finalBlockStaysSuppressed() async throws {
         let last = BlockIdentity(planDate: "2026-11-20", taskText: "Task 3", row: 3)
         let r = try rig(store: FakeDismissalStore(blocks: [last]))

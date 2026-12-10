@@ -285,11 +285,16 @@ public actor LiveActivityPlanner {
     private let resolveBlock: (@Sendable (LiveActivityContentState) -> ResolvedBlock?)?
     private let dismissals: (any DismissalStore)?
     private var dismissed: [BlockIdentity] = []
-    private var pendingDismissals: [BlockIdentity] = []
     private var storeReadable = false
     private var lastShown: ResolvedBlock?
     private var lastShownContent: LiveActivityContentState?
     private var lastFeedData: Data?
+    /// The block whose tracker the user swiped away, held in memory only. A swipe is not a per-block
+    /// dismissal (rolled back from ADR 0006 on 2026-12-10): it is never saved or published, and the
+    /// next launch or foreground clears it. Only Done, Skipped and Failed record a dismissal.
+    private var swipedBlockID: String?
+    /// The block the running tracker showed at the last refresh, trusted or not.
+    private var lastActiveBlockID: String?
 
     public init(controller: any LiveActivityController, swipeReportable: Bool = false,
                 startedAt: Date? = nil, dismissals: (any DismissalStore)? = nil,
@@ -315,32 +320,9 @@ public actor LiveActivityPlanner {
         do {
             dismissed = merged(try dismissals.load(), dismissed)
             storeReadable = true
-            savePendingDismissals()
         } catch {
             log.error(.activity, "dismissals unreadable (\(type(of: error)))")
         }
-    }
-
-    private func savePendingDismissals() {
-        guard storeReadable, let dismissals else { return }
-        for identity in pendingDismissals {
-            do {
-                dismissed = merged(try dismissals.record(identity), dismissed)
-                pendingDismissals.removeAll {
-                    $0 == identity && $0.originalTaskCount == identity.originalTaskCount
-                        && $0.dismissalRevision == identity.dismissalRevision
-                }
-            } catch {
-                log.error(.activity, "dismissal not saved; will retry (\(type(of: error)))")
-                return
-            }
-        }
-    }
-
-    private func rememberSwipe(_ block: ResolvedBlock) {
-        dismissed = BlockDismissal.recording(block.identity, in: dismissed)
-        pendingDismissals = merged(pendingDismissals, [block.identity])
-        savePendingDismissals()
     }
 
     private func resolve(_ content: LiveActivityContentState, feedData: Data?) -> ResolvedBlock? {
@@ -362,7 +344,6 @@ public actor LiveActivityPlanner {
             next = try dismissals.record(identity)
         }
         dismissed = merged(next, dismissed)
-        pendingDismissals.removeAll { $0 == identity && $0.originalTaskCount == identity.originalTaskCount }
         storeReadable = true
         // The controller already supplied the identity of this observed swipe or button. Consume that
         // observation before awaiting: a subsequent .dismissed status must not be attributed to B.
@@ -391,7 +372,10 @@ public actor LiveActivityPlanner {
         if let feedData { lastFeedData = feedData }
         loadDismissals()
         let perBlock = dismissals != nil || resolveBlock != nil
-        if !perBlock, LiveActivityPlan.clearsSwipe(trigger) { suppressed = false }
+        if LiveActivityPlan.clearsSwipe(trigger) {
+            if !perBlock { suppressed = false }
+            swipedBlockID = nil
+        }
         let status = await controller.status()
         var content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
         if perBlock, let held = WorkBlockHold.contentState(feedData: feedData, at: instant) { content = held }
@@ -405,11 +389,12 @@ public actor LiveActivityPlanner {
         switch status {
         case .dismissed:
             if perBlock {
-                // Production raw-feed resolution cannot identify an unknown push-started activity
-                // from .dismissed alone. Only a recorded shown identity (or the explicit legacy test
-                // resolver contract) can identify what was swiped.
-                let fallback = (feedData == nil || resolveBlock != nil) ? candidate : nil
-                if !dismissalAcknowledged, let hidden = lastShown ?? fallback { rememberSwipe(hidden) }
+                // A swipe hides the tracker it removed until the app is next opened. Nothing is saved:
+                // only a button records a per-block dismissal.
+                if !dismissalAcknowledged, !LiveActivityPlan.clearsSwipe(trigger), let shown = lastActiveBlockID {
+                    swipedBlockID = shown
+                    log.info(.activity, "swiped away: \(shown) stays hidden until the app is opened")
+                }
                 dismissalAcknowledged = true
             } else if LiveActivityPlan.clearsSwipe(trigger) {
                 dismissalAcknowledged = true
@@ -420,6 +405,7 @@ public actor LiveActivityPlanner {
         case .active(let current):
             suppressed = false
             dismissalAcknowledged = false
+            lastActiveBlockID = current.blockID
             if resolveBlock != nil {
                 // Preserve the original injected-resolver seam for existing callers.
                 lastShown = resolve(current, feedData: feedData)
@@ -465,7 +451,9 @@ public actor LiveActivityPlanner {
             }.max { $0.row < $1.row }
         }()
         let candidateHidden = candidate.map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false
-        let hidden = perBlock ? (candidateHidden || priorGapDismissal != nil) : suppressed
+        let swipeHidden = perBlock && swipedBlockID != nil && content?.blockID == swipedBlockID
+            && content?.phase == .block
+        let hidden = perBlock ? (candidateHidden || priorGapDismissal != nil || swipeHidden) : suppressed
         let hiddenIdentity = candidateHidden ? candidate?.identity : priorGapDismissal
         let step: LiveActivityPlan.Step
         if perBlock, hidden, case .active(let current) = status {
@@ -490,6 +478,7 @@ public actor LiveActivityPlanner {
         case .start(let c):
             do {
                 try await controller.start(c)
+                lastActiveBlockID = c.blockID
                 lastShown = resolve(c, feedData: feedData)
                 lastShownContent = c
                 dismissalAcknowledged = false
@@ -504,6 +493,7 @@ public actor LiveActivityPlanner {
         case .update(let c):
             do {
                 try await controller.update(c)
+                lastActiveBlockID = c.blockID
                 lastShown = resolve(c, feedData: feedData)
                 lastShownContent = c
                 action = .updated
