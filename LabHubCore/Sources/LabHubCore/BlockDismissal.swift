@@ -10,7 +10,8 @@ public struct ResolvedBlock: Equatable, Sendable {
     public let sameTaskCount: Int
 
     public init(identity: BlockIdentity, sameTaskCount: Int) {
-        self.identity = identity
+        self.identity = BlockIdentity(planDate: identity.planDate, taskDigest: identity.taskDigest, row: identity.row,
+                                      originalTaskCount: identity.originalTaskCount ?? sameTaskCount)
         self.sameTaskCount = sameTaskCount
     }
 }
@@ -31,13 +32,47 @@ public enum BlockDismissal {
     ///
     /// Same plan date and task digest are required, so a renamed task on an old row never matches. When
     /// the task text appears once in the plan, a changed row does not matter. When it appears more than
-    /// once, the row decides; a duplicate whose row moved can't be told apart, so it is not guessed
-    /// (the tracker shows rather than hides).
+    /// once, the row decides. Newly captured records also remember the original matching-task count:
+    /// any known cardinality change makes that task group ambiguous, including an old-row survivor.
+    /// Legacy records cannot supply that evidence and retain the earlier matching behavior.
     public static func isDismissed(_ candidate: ResolvedBlock, in dismissed: [BlockIdentity]) -> Bool {
-        dismissed.contains { d in
-            guard d.planDate == candidate.identity.planDate, d.taskDigest == candidate.identity.taskDigest else { return false }
-            return candidate.sameTaskCount <= 1 || d.row == candidate.identity.row
+        let matchingTask = dismissed.filter {
+            $0.planDate == candidate.identity.planDate && $0.taskDigest == candidate.identity.taskDigest
         }
+        // Deleting a duplicate may leave another task on the old row. Historical evidence wins over
+        // both a row match and a stale legacy record. Never infer which member survived.
+        if matchingTask.contains(where: {
+            $0.originalTaskCount.map { $0 != candidate.sameTaskCount } ?? false
+        }) { return false }
+        // Old three-field records have no cardinality history and retain their previous behavior.
+        return matchingTask.contains { candidate.sameTaskCount <= 1 || $0.row == candidate.identity.row }
+    }
+
+
+    /// Latest started predecessor only, regardless of its kind or terminal status. It owns a gap until
+    /// another block actually starts; this is suppression policy, separate from unanswered-work display.
+    static func predecessor(feedData: Data, at instant: Date) -> ResolvedBlock? {
+        guard let feed = try? Feed.decode(feedData, log: LabHubLog(sinks: [])) else { return nil }
+        let blocks = feed.plans.flatMap(\.blocks).filter { $0.start < $0.end }
+        guard !blocks.contains(where: { $0.start <= instant && instant < $0.end }),
+              let previous = blocks.filter({ $0.start <= instant }).max(by: { $0.start < $1.start }) else { return nil }
+        return resolve(blockID: previous.id, feedData: feedData)
+    }
+
+    /// Enrich a legacy record without letting a stale writer erase known historical evidence. Different
+    /// known counts for the same triple are kept: every later match must then abstain from guessing.
+    static func mergedRecords(_ lhs: [BlockIdentity], _ rhs: [BlockIdentity]) -> [BlockIdentity] {
+        var result: [BlockIdentity] = []
+        for incoming in lhs + rhs {
+            let sameIdentity = result.filter { $0 == incoming }
+            if let count = incoming.originalTaskCount {
+                result.removeAll { $0 == incoming && $0.originalTaskCount == nil }
+                if !sameIdentity.contains(where: { $0.originalTaskCount == count }) { result.append(incoming) }
+            } else if sameIdentity.isEmpty {
+                result.append(incoming)
+            }
+        }
+        return result
     }
 
     /// Drops dismissals from plan dates before `planDate` (`YYYY-MM-DD` sorts as text).

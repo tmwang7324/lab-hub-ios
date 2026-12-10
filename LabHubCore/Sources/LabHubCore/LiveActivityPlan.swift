@@ -226,8 +226,10 @@ public struct LiveActivityPhoneState: Equatable, Sendable {
         let started: Any = startedAt.map { Self.text($0, in: timeZone) } ?? NSNull()
         var object: [String: Any] = ["activity": activity.rawValue, "started_at": started, "swipe_reportable": swipeReportable]
         if let dismissedBlock {
-            object["dismissed_block"] = ["plan_date": dismissedBlock.planDate, "task_digest": dismissedBlock.taskDigest,
-                                         "row": dismissedBlock.row] as [String: Any]
+            var block: [String: Any] = ["plan_date": dismissedBlock.planDate, "task_digest": dismissedBlock.taskDigest,
+                                         "row": dismissedBlock.row]
+            if let count = dismissedBlock.originalTaskCount { block["original_task_count"] = count }
+            object["dismissed_block"] = block
         }
         // Safe: strings, a bool and null always serialise.
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -294,9 +296,7 @@ public actor LiveActivityPlanner {
     }
 
     private func merged(_ lhs: [BlockIdentity], _ rhs: [BlockIdentity]) -> [BlockIdentity] {
-        var result = lhs
-        for identity in rhs where !result.contains(identity) { result.append(identity) }
-        return result
+        BlockDismissal.mergedRecords(lhs, rhs)
     }
 
     /// Re-read on every refresh, since the app and intent can use separate store instances.
@@ -346,6 +346,9 @@ public actor LiveActivityPlanner {
         dismissed = next
         pendingDismissals.removeAll()
         storeReadable = true
+        // The controller already supplied the identity of this observed swipe or button. Consume that
+        // observation before awaiting: a subsequent .dismissed status must not be attributed to B.
+        dismissalAcknowledged = true
         let status = await controller.status()
         if case .active(let current) = status,
            let shown = resolve(current, feedData: feedData) ?? lastShown.flatMap({
@@ -384,7 +387,11 @@ public actor LiveActivityPlanner {
         switch status {
         case .dismissed:
             if perBlock {
-                if !dismissalAcknowledged, let hidden = lastShown ?? candidate { rememberSwipe(hidden) }
+                // Production raw-feed resolution cannot identify an unknown push-started activity
+                // from .dismissed alone. Only a recorded shown identity (or the explicit legacy test
+                // resolver contract) can identify what was swiped.
+                let fallback = (feedData == nil || resolveBlock != nil) ? candidate : nil
+                if !dismissalAcknowledged, let hidden = lastShown ?? fallback { rememberSwipe(hidden) }
                 dismissalAcknowledged = true
             } else if LiveActivityPlan.clearsSwipe(trigger) {
                 dismissalAcknowledged = true
@@ -401,11 +408,26 @@ public actor LiveActivityPlanner {
             dismissalAcknowledged = false
         }
 
+        if dismissals != nil, !storeReadable {
+            // Protected or corrupt storage may contain a dismissal we cannot see. An empty in-memory
+            // list is not permission to restart it. Retry the read on the next refresh instead.
+            return LiveActivityOutcome(content: content, action: .failed,
+                showsButtons: content.map(LiveActivityPlan.showsButtons(for:)) ?? false,
+                phoneState: LiveActivityPhoneState(activity: .unknown, startedAt: nil,
+                                                   swipeReportable: swipeReportable))
+        }
+
         // Older direct callers may provide only a resolver and a waiting Moment. They lack the raw
         // feed needed to recover held content. Limit that fallback to a saved earlier row in this plan,
         // and report that saved identity; never label the upcoming candidate as dismissed.
         let priorGapDismissal: BlockIdentity? = {
-            guard perBlock, feedData == nil, content?.phase == .waiting, let candidate else { return nil }
+            guard perBlock else { return nil }
+            if let feedData {
+                guard let predecessor = BlockDismissal.predecessor(feedData: feedData, at: instant),
+                      BlockDismissal.isDismissed(predecessor, in: dismissed) else { return nil }
+                return predecessor.identity
+            }
+            guard content?.phase == .waiting, let candidate else { return nil }
             if let previous = lastShown, BlockDismissal.isDismissed(previous, in: dismissed),
                previous.identity.planDate == candidate.identity.planDate,
                previous.identity.row < candidate.identity.row { return previous.identity }
@@ -427,6 +449,8 @@ public actor LiveActivityPlanner {
                 step = .none
                 content = current
             }
+        } else if perBlock, hidden {
+            step = .suppressed
         } else {
             step = LiveActivityPlan.decide(content: content, status: status,
                                           mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: hidden)

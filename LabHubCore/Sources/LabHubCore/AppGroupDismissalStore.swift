@@ -23,8 +23,7 @@ public struct AppGroupDismissalStore: DismissalStore {
     /// intentionally no date-based pruning; a final unanswered block can still be showing tomorrow.
     public func save(_ blocks: [BlockIdentity]) throws {
         try withLock { directory in
-            var merged = try read(from: directory)
-            for block in blocks where !merged.contains(block) { merged.append(block) }
+            let merged = BlockDismissal.mergedRecords(try read(from: directory), blocks)
             let bytes = try JSONEncoder().encode(merged)
             try bytes.write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)
             log.debug(.activity, "saved \(merged.count) block dismissal(s)")
