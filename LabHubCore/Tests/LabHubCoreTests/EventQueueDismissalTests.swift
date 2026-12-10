@@ -170,6 +170,72 @@ struct EventQueueDismissalTests {
         #expect(await restored.hasPending() == false)
     }
 
+    @Test func failedDismissalStagingRetainsQueueEvidenceWithoutBlockingLaterDelivery() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A regular file at the directory path makes both ledger staging and retry fail.
+        try Data("Blocked directory".utf8).write(to: directory)
+        let bridge = TapDismissalBridge(directory: directory, log: LogRecorder().log)
+        let requests = QueuedDismissalProbe()
+        await bridge.install { request in await requests.accept(request) }
+        let store = FakeBlockEventStore()
+        let sender = FakeBlockEventSender(script: [.success(()), .success(())])
+        let queue = EventQueue(store: store, sender: sender, onPersisted: { event in
+            await bridge.apply(event)
+        }, log: LogRecorder().log)
+        _ = await queue.markBlock(blockID: "2026-11-20#1", taskText: "Task 1", status: .done,
+                                  note: nil, at: ny("2026-11-20 10:00"), originalTaskCount: 2)
+        #expect(sender.sentEvents.map(\.blockID) == ["2026-11-20#1"])
+        #expect(await queue.pending == 0)
+        #expect(store.stored.map(\.blockID) == ["2026-11-20#1"])
+        #expect(await queue.waitingMarks == ["2026-11-20#1": .done])
+        #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .skipped,
+                                     note: nil, at: ny("2026-11-20 10:01")) == .duplicate)
+        _ = await queue.markBlock(blockID: "2026-11-20#2", taskText: "Task 2", status: .skipped,
+                                  note: nil, at: ny("2026-11-20 10:02"))
+        #expect(sender.sentEvents.map(\.blockID) == ["2026-11-20#1", "2026-11-20#2"])
+        #expect(store.stored.map(\.status) == [.done, .skipped])
+        #expect(await requests.requests.isEmpty)
+
+        try FileManager.default.removeItem(at: directory)
+        let restoredBridge = TapDismissalBridge(directory: directory, log: LogRecorder().log)
+        await restoredBridge.install { request in await requests.accept(request) }
+        let retrySender = FakeBlockEventSender(script: [.success(()), .success(())])
+        let restoredQueue = EventQueue(store: store, sender: retrySender, onPersisted: { event in
+            await restoredBridge.apply(event)
+        }, log: LogRecorder().log)
+        await restoredQueue.replayPersistedEvents()
+        #expect(await requests.requests.map(\.eventID) == sender.sentEvents.map(\.eventID))
+        #expect(await requests.requests.first?.identity.originalTaskCount == 2)
+        // A restart can resend the already delivered IDs; the vault's event receipt makes that safe.
+        await restoredQueue.drain()
+        #expect(retrySender.sentEvents.map(\.eventID) == sender.sentEvents.map(\.eventID))
+        #expect(store.stored.isEmpty)
+        #expect(await restoredBridge.hasPending() == false)
+    }
+
+    @Test func cleanupFailureRetainsDeliveredEvidenceUntilSavingRecovers() async {
+        let store = FakeBlockEventStore()
+        let probe = PersistedTapProbe()
+        await probe.setAccepts(false)
+        let queue = EventQueue(store: store, sender: FakeBlockEventSender(script: [.success(())]), onPersisted: { event in
+            await probe.accept(event, store: store)
+        }, log: LogRecorder().log)
+        _ = await queue.markBlock(blockID: "2026-11-20#1", taskText: "Task 1", status: .done,
+                                  note: nil, at: ny("2026-11-20 10:00"))
+        #expect(store.stored.count == 1)
+        store.saveError = FakeError.diskFull
+        await probe.setAccepts(true)
+        await queue.replayPersistedEvents()
+        #expect(await queue.pending == 0)
+        #expect(await queue.waitingMarks == ["2026-11-20#1": .done])
+        #expect(store.stored.count == 1)
+        store.saveError = nil
+        await queue.replayPersistedEvents()
+        #expect(store.stored.isEmpty)
+        #expect(await queue.waitingMarks.isEmpty)
+    }
+
     private func checkPersistedTap(_ status: TapStatus) async {
         let store = FakeBlockEventStore()
         let sender = FakeBlockEventSender()

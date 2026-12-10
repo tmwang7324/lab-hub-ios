@@ -57,6 +57,9 @@ public actor EventQueue {
     /// Events refused `maxRefusals` times. They stay in `events` and in the store, but `drain` skips them and
     /// they don't count as waiting. Only in memory, so a restart gives each another set of tries.
     private var heldBackIDs: Set<UUID> = []
+    /// Vault delivery succeeded, but its local dismissal has no durable acknowledgement yet.
+    /// Keep the saved event as recovery evidence without sending it again in this process.
+    private var deliveredAwaitingLocal: Set<UUID> = []
     private var draining = false
     private var watchers: [UUID: AsyncStream<Int>.Continuation] = [:]
     private var dropWatchers: [UUID: AsyncStream<String>.Continuation] = [:]
@@ -97,15 +100,16 @@ public actor EventQueue {
         }
     }
 
-    /// How many events are waiting to be sent (not counting the ones held back).
+    /// How many events await vault delivery (excluding held-back events and local-only retries).
     public var pending: Int { active.count }
 
-    private var active: [BlockEvent] { events.filter { !heldBackIDs.contains($0.eventID) } }
+    private var markedEvents: [BlockEvent] { events.filter { !heldBackIDs.contains($0.eventID) } }
+    private var active: [BlockEvent] { markedEvents.filter { !deliveredAwaitingLocal.contains($0.eventID) } }
 
-    /// The waiting taps by block, so the screen can show "Marked" for a block whose tap hasn't landed yet,
-    /// also after a restart. Only Done and Skipped are ever queued from the app buttons; Failed arrives with its note.
+    /// Taps still represented by the queue, including delivered events awaiting a local dismissal.
+    /// Retaining "Marked" prevents a contradictory second tap while that recovery evidence remains.
     public var waitingMarks: [String: TapStatus] {
-        Dictionary(active.map { ($0.blockID, $0.status) }, uniquingKeysWith: { _, later in later })
+        Dictionary(markedEvents.map { ($0.blockID, $0.status) }, uniquingKeysWith: { _, later in later })
     }
 
     /// The one entry point for a tap, used by the app and by the Live Activity's buttons: build the event
@@ -131,7 +135,7 @@ public actor EventQueue {
     public func enqueue(blockID: String, taskText: String, status: TapStatus, note: String?, at: Date,
                         originalTaskCount: Int? = nil) async -> EnqueueResult {
         reloadIfNeeded()
-        if let existing = active.first(where: { $0.blockID == blockID }) {
+        if let existing = markedEvents.first(where: { $0.blockID == blockID }) {
             log.info(.activity, "block \(blockID) already has a tap waiting; ignoring this one")
             if !durableEventIDs.contains(existing.eventID) { persist() }
             let wasDurable = durableEventIDs.contains(existing.eventID)
@@ -188,7 +192,14 @@ public actor EventQueue {
             }
             refusals[event.eventID] = nil
             lastProblem = nil
-            remove(event)
+            if onPersisted != nil, !notifiedEventIDs.contains(event.eventID) {
+                deliveredAwaitingLocal.insert(event.eventID)
+                // If the initial queue save failed, retry saving the local recovery evidence.
+                if !durableEventIDs.contains(event.eventID) { persist() }
+                publish()
+            } else {
+                remove(event)
+            }
             log.info(.activity, "event for block \(event.blockID) sent; \(active.count) waiting")
         }
     }
@@ -196,6 +207,7 @@ public actor EventQueue {
     /// Replays safely saved taps after startup or local-dismissal recovery. This never sends to the vault.
     public func replayPersistedEvents() async {
         reloadIfNeeded()
+        if onPersisted != nil, events.contains(where: { !durableEventIDs.contains($0.eventID) }) { persist() }
         await notifyPersistedEvents()
         publish()
     }
@@ -231,20 +243,39 @@ public actor EventQueue {
     private func notifyPersistedEvents() async {
         guard let onPersisted else { return }
         var attempted: Set<UUID> = []
-        while let event = events.first(where: { durableEventIDs.contains($0.eventID)
-            && !notifiedEventIDs.contains($0.eventID) && !attempted.contains($0.eventID) }) {
-            attempted.insert(event.eventID)
-            let notification: (token: UUID, task: Task<Bool, Never>)
-            if let current = notificationTasks[event.eventID] { notification = current } else {
-                notification = (UUID(), Task { await onPersisted(event) })
-                notificationTasks[event.eventID] = notification
+        repeat {
+            while let event = events.first(where: { durableEventIDs.contains($0.eventID)
+                && !notifiedEventIDs.contains($0.eventID) && !attempted.contains($0.eventID) }) {
+                attempted.insert(event.eventID)
+                let notification: (token: UUID, task: Task<Bool, Never>)
+                if let current = notificationTasks[event.eventID] { notification = current } else {
+                    notification = (UUID(), Task { await onPersisted(event) })
+                    notificationTasks[event.eventID] = notification
+                }
+                let succeeded = await notification.task.value
+                if notificationTasks[event.eventID]?.token == notification.token {
+                    notificationTasks[event.eventID] = nil
+                }
+                if succeeded { notifiedEventIDs.insert(event.eventID) }
+                dismissalFailed = !succeeded
             }
-            let succeeded = await notification.task.value
-            if notificationTasks[event.eventID]?.token == notification.token {
-                notificationTasks[event.eventID] = nil
-            }
-            if succeeded { notifiedEventIDs.insert(event.eventID) }
-            dismissalFailed = !succeeded
+            finishDeliveredDismissals()
+            // Cleanup can successfully save another tap that previously existed only in memory.
+        } while events.contains(where: { durableEventIDs.contains($0.eventID)
+            && !notifiedEventIDs.contains($0.eventID) && !attempted.contains($0.eventID) })
+    }
+
+    /// Completion of the local callback is independent of vault delivery. Cleanup must itself save
+    /// successfully before discarding the in-memory evidence, so another refresh can retry the write.
+    private func finishDeliveredDismissals() {
+        let completed = deliveredAwaitingLocal.intersection(notifiedEventIDs)
+        guard !completed.isEmpty else { return }
+        let retained = events
+        events.removeAll { completed.contains($0.eventID) }
+        if persist() {
+            deliveredAwaitingLocal.subtract(completed)
+        } else {
+            events = retained
         }
     }
 
