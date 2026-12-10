@@ -88,13 +88,13 @@ public struct AppGroupDismissalStore: DismissalStore {
         guard let directory else { throw DismissalError.storeUnavailable }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = directory.appendingPathComponent("block-dismissals.lock")
-        let descriptor = lock.path.withCString { Darwin.open($0, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR)) }
+        // O_EXLOCK takes the flock(2) lock as part of opening (Swift hides the `flock` function behind
+        // the struct of the same name). Closing the descriptor releases it.
+        let descriptor = lock.path.withCString {
+            Darwin.open($0, O_CREAT | O_RDWR | O_EXLOCK, mode_t(S_IRUSR | S_IWUSR))
+        }
         guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         defer { Darwin.close(descriptor) }
-        guard Darwin.flock(descriptor, LOCK_EX) == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        defer { _ = Darwin.flock(descriptor, LOCK_UN) }
         return try operation(directory)
     }
 }
