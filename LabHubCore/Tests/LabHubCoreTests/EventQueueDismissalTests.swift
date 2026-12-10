@@ -40,7 +40,7 @@ struct EventQueueDismissalTests {
 
     @Test func doneNotWaitingForVault() async {
         let store = FakeBlockEventStore()
-        let sender = FakeBlockEventSender(script: [.failure(FakeError.offline)])
+        let sender = FakeBlockEventSender(script: [.failure(URLError(.notConnectedToInternet))])
         let probe = PersistedTapProbe()
         let queue = EventQueue(store: store, sender: sender, onPersisted: { event in
             #expect(sender.sentEvents.isEmpty)
@@ -95,7 +95,7 @@ struct EventQueueDismissalTests {
         let event = BlockEvent(eventID: UUID(), blockID: "2026-11-20#1", taskText: "Task 1", status: .done,
                                tappedAt: ny("2026-11-20 10:00"), note: nil, originalTaskCount: 2)
         let store = FakeBlockEventStore(events: [event])
-        let sender = FakeBlockEventSender(script: [.failure(FakeError.offline)])
+        let sender = FakeBlockEventSender(script: [.failure(URLError(.notConnectedToInternet))])
         let probe = PersistedTapProbe()
         await probe.setAccepts(false)
         let queue = EventQueue(store: store, sender: sender, onPersisted: { event in
