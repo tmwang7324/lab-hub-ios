@@ -41,16 +41,30 @@ enum LiveActivityHost {
     nonisolated static var updateTokens: AsyncStream<LiveActivityUpdateToken> { controller.updateTokens }
     nonisolated static var phoneStates: AsyncStream<LiveActivityPhoneState> { controller.phoneStates }
 
-    /// Starts watching tokens, activities and swipes. Idempotent.
+    private static var installation: Task<Void, Never>?
+
+    /// Installs the queue callback exactly once, including when an intent starts the app process.
     static func start() {
-        Task {
+        guard installation == nil else { return }
+        installation = Task {
             await controller.beginObserving()
-            await controller.retryPendingDismissals()
+            await EventQueueHost.installPersistedHandler { event in
+                await persistQueuedDismissal(event)
+            }
         }
     }
 
-    static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger) async {
+    /// Call before the first planner refresh: a tap saved just before process termination must replay
+    /// its local dismissal before the planner can restart that block. Nothing here waits for the vault.
+    static func prepare() async {
         start()
+        await installation?.value
+        await controller.retryPendingDismissals()
+        await EventQueueHost.retryPersistedDismissals()
+    }
+
+    static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger) async {
+        await prepare()
         let activity: LiveActivityOutcome
         if let planned = outcome.liveActivity {
             activity = planned
@@ -73,6 +87,27 @@ enum LiveActivityHost {
 
     nonisolated private static func cachedFeed() -> CachedFeed? {
         try? AppGroupFeedCache(directory: cacheDirectory).loadSynchronously()
+    }
+
+
+    /// The event contains the task/duplicate-count snapshot from the successful queue save. A later
+    /// feed edit must not redirect this tap to whichever task now occupies its original row.
+    nonisolated private static func persistQueuedDismissal(_ event: BlockEvent) async -> Bool {
+        let parts = event.blockID.split(separator: "#", omittingEmptySubsequences: false)
+        guard parts.count == 2, let row = Int(parts[1]), row > 0 else {
+            LabHubLog.shared.error(.activity, "queued event has an invalid block id; dismissal not recorded")
+            return false
+        }
+        let identity = BlockIdentity(planDate: String(parts[0]), taskText: event.taskText, row: row,
+                                     originalTaskCount: event.originalTaskCount)
+        do {
+            try await planner.dismiss(identity: identity, feedData: cachedFeed()?.body)
+            await controller.publishPersistedDismissal(identity)
+            return true
+        } catch {
+            LabHubLog.shared.error(.activity, "queued tap dismissal could not be saved (\(type(of: error))); will retry")
+            return false
+        }
     }
 
     /// Use the identity captured while the block was displayed, so a row edit cannot redirect a swipe.
