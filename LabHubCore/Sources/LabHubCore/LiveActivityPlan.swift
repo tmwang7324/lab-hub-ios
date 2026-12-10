@@ -105,6 +105,10 @@ public enum LiveActivityPlan {
             if case .active = status { return .end }
             return .none
         }
+        if suppressed {
+            if case .active = status { return .end }
+            return .suppressed
+        }
         if case .active(let current) = status {
             // A running can't-refresh activity already shows it. Its id and times (the vault's last ended
             // block, or this plan's refresh instant) would otherwise differ on every tick.
@@ -112,7 +116,6 @@ public enum LiveActivityPlan {
             return current == content ? .none : .update(content)
         }
         guard content.phase != .cantRefresh else { return .none }
-        if suppressed { return .suppressed }
         return mayStart ? .start(content) : .none
     }
 }
@@ -217,14 +220,23 @@ public struct LiveActivityPhoneState: Equatable, Sendable {
         self.dismissedBlock = dismissedBlock
     }
 
+    /// Metadata enrichment must reach the vault even though it does not change block identity.
+    public static func == (lhs: LiveActivityPhoneState, rhs: LiveActivityPhoneState) -> Bool {
+        lhs.activity == rhs.activity && lhs.startedAt == rhs.startedAt
+            && lhs.swipeReportable == rhs.swipeReportable && lhs.dismissedBlock == rhs.dismissedBlock
+            && lhs.dismissedBlock?.originalTaskCount == rhs.dismissedBlock?.originalTaskCount
+    }
+
     /// The JSON the Action reads. `started_at` is ISO 8601 with a numeric UTC offset (never `Z`),
     /// because the Action drops a time without an offset. New York by default, like the vault.
     public func jsonData(timeZone: TimeZone = TimeZone(identifier: "America/New_York") ?? .current) -> Data {
         let started: Any = startedAt.map { Self.text($0, in: timeZone) } ?? NSNull()
         var object: [String: Any] = ["activity": activity.rawValue, "started_at": started, "swipe_reportable": swipeReportable]
         if let dismissedBlock {
-            object["dismissed_block"] = ["plan_date": dismissedBlock.planDate, "task_digest": dismissedBlock.taskDigest,
-                                         "row": dismissedBlock.row] as [String: Any]
+            var block: [String: Any] = ["plan_date": dismissedBlock.planDate, "task_digest": dismissedBlock.taskDigest,
+                                         "row": dismissedBlock.row]
+            if let count = dismissedBlock.originalTaskCount { block["original_task_count"] = count }
+            object["dismissed_block"] = block
         }
         // Safe: strings, a bool and null always serialise.
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -246,7 +258,7 @@ public struct LiveActivityOutcome: Equatable, Sendable {
         case started, updated, ended
         /// Nothing needed doing.
         case unchanged
-        /// A start was due but a swipe suppresses it until the next launch or foreground.
+        /// The selected block has been dismissed and cannot restart.
         case suppressed
         /// The controller threw.
         case failed
@@ -267,54 +279,209 @@ public actor LiveActivityPlanner {
     private let swipeReportable: Bool
     private let log: LabHubLog
     private var startedAt: Date?
+    // Compatibility for callers that do not provide either a store, resolver or feed.
     private var suppressed = false
-    /// A launch or foreground has seen the current dismissal, so it no longer counts as a new swipe.
     private var dismissalAcknowledged = false
+    private let resolveBlock: (@Sendable (LiveActivityContentState) -> ResolvedBlock?)?
+    private let dismissals: (any DismissalStore)?
+    private var dismissed: [BlockIdentity] = []
+    private var storeReadable = false
+    private var lastShown: ResolvedBlock?
+    private var lastShownContent: LiveActivityContentState?
+    private var lastFeedData: Data?
+    /// The block whose tracker the user swiped away, held in memory only. A swipe is not a per-block
+    /// dismissal (rolled back from ADR 0006 on 2026-12-10): it is never saved or published, and the
+    /// next launch or foreground clears it. Only Done, Skipped and Failed record a dismissal.
+    private var swipedBlockID: String?
+    /// The block the running tracker showed at the last refresh, trusted or not.
+    private var lastActiveBlockID: String?
 
     public init(controller: any LiveActivityController, swipeReportable: Bool = false,
-                startedAt: Date? = nil, log: LabHubLog = .shared) {
+                startedAt: Date? = nil, dismissals: (any DismissalStore)? = nil,
+                resolveBlock: (@Sendable (LiveActivityContentState) -> ResolvedBlock?)? = nil,
+                log: LabHubLog = .shared) {
         self.controller = controller
         self.swipeReportable = swipeReportable
         self.startedAt = startedAt
+        self.dismissals = dismissals
+        self.resolveBlock = resolveBlock
         self.log = log
     }
 
-    public func plan(moment: Moment, nextKind: LiveActivityContentState.Kind = .work,
-                     trigger: RefreshTrigger, at instant: Date) async -> LiveActivityOutcome {
-        if LiveActivityPlan.clearsSwipe(trigger) { suppressed = false }
+    private func merged(_ lhs: [BlockIdentity], _ rhs: [BlockIdentity]) -> [BlockIdentity] {
+        BlockDismissal.mergedRecords(lhs, rhs)
+    }
+
+    /// Re-read on every refresh, since the app and intent can use separate store instances.
+    /// Never replace unread storage with the incomplete in-memory list.
+    private func loadDismissals() {
+        storeReadable = false
+        guard let dismissals else { return }
+        do {
+            dismissed = merged(try dismissals.load(), dismissed)
+            storeReadable = true
+        } catch {
+            log.error(.activity, "dismissals unreadable (\(type(of: error)))")
+        }
+    }
+
+    private func resolve(_ content: LiveActivityContentState, feedData: Data?) -> ResolvedBlock? {
+        if let resolveBlock { return resolveBlock(content) }
+        guard let data = feedData ?? lastFeedData else { return nil }
+        return BlockDismissal.resolve(blockID: content.blockID, feedData: data)
+    }
+
+    /// A button calls this only after its event has been safely queued. A failed save throws and
+    /// leaves the currently shown activity alone. The identity can come from that queued snapshot.
+    public func dismiss(identity: BlockIdentity, feedData: Data? = nil,
+                        observationID: String? = nil) async throws {
+        guard let dismissals else { throw DismissalError.storeUnavailable }
+        if let feedData { lastFeedData = feedData }
+        let next: [BlockIdentity]
+        if let observationID {
+            next = try dismissals.record(identity, observationID: observationID)
+        } else {
+            next = try dismissals.record(identity)
+        }
+        dismissed = merged(next, dismissed)
+        storeReadable = true
+        // The controller already supplied the identity of this observed swipe or button. Consume that
+        // observation before awaiting: a subsequent .dismissed status must not be attributed to B.
+        dismissalAcknowledged = true
         let status = await controller.status()
+        if case .active(let current) = status,
+           let shown = resolve(current, feedData: feedData) ?? lastShown.flatMap({
+               current.blockID == "\($0.identity.planDate)#\($0.identity.row)" ? $0 : nil
+           }),
+           BlockDismissal.isDismissed(shown, in: [identity]) {
+            await controller.end()
+            startedAt = nil
+        }
+    }
+
+    /// Resolves from the same cached feed that supplied the queued tap; no row-only fallback.
+    @discardableResult
+    public func dismiss(blockID: String, feedData: Data) async throws -> Bool {
+        guard let block = BlockDismissal.resolve(blockID: blockID, feedData: feedData) else { return false }
+        try await dismiss(identity: block.identity, feedData: feedData)
+        return true
+    }
+
+    public func plan(moment: Moment, nextKind: LiveActivityContentState.Kind = .work,
+                     trigger: RefreshTrigger, at instant: Date, feedData: Data? = nil) async -> LiveActivityOutcome {
+        if let feedData { lastFeedData = feedData }
+        loadDismissals()
+        let perBlock = dismissals != nil || resolveBlock != nil
+        if LiveActivityPlan.clearsSwipe(trigger) {
+            if !perBlock { suppressed = false }
+            swipedBlockID = nil
+        }
+        let status = await controller.status()
+        var content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
+        if perBlock, let held = WorkBlockHold.contentState(feedData: feedData, at: instant) { content = held }
+        // Without feed bytes, preserve compatibility with already-running activities through a gap.
+        if (!perBlock || feedData == nil), case .active(let current) = status,
+           LiveActivityPlan.holdsWorkBlock(current: current, over: content) {
+            log.info(.activity, "holding \(current.blockID) through the gap: the next block takes over")
+            content = current
+        }
+        let candidate = content.flatMap { resolve($0, feedData: feedData) }
         switch status {
         case .dismissed:
-            if LiveActivityPlan.clearsSwipe(trigger) {
+            if perBlock {
+                // A swipe hides the tracker it removed until the app is next opened. Nothing is saved:
+                // only a button records a per-block dismissal.
+                if !dismissalAcknowledged, !LiveActivityPlan.clearsSwipe(trigger), let shown = lastActiveBlockID {
+                    swipedBlockID = shown
+                    log.info(.activity, "swiped away: \(shown) stays hidden until the app is opened")
+                }
+                dismissalAcknowledged = true
+            } else if LiveActivityPlan.clearsSwipe(trigger) {
                 dismissalAcknowledged = true
             } else if !dismissalAcknowledged {
                 suppressed = true
             }
             startedAt = nil
-        case .active:
+        case .active(let current):
             suppressed = false
             dismissalAcknowledged = false
+            lastActiveBlockID = current.blockID
+            if resolveBlock != nil {
+                // Preserve the original injected-resolver seam for existing callers.
+                lastShown = resolve(current, feedData: feedData)
+                lastShownContent = current
+            } else if lastShownContent != current {
+                // ActivityKit content contains a row, not the original task identity. A push-started
+                // activity or a renamed cached row cannot establish a trusted identity snapshot.
+                lastShown = nil
+                lastShownContent = nil
+            }
         case .none:
             startedAt = nil
             dismissalAcknowledged = false
+            lastShown = nil
+            lastShownContent = nil
         }
 
-        var content = LiveActivityPlan.contentState(for: moment, nextKind: nextKind, at: instant)
-        // The held work block is what the activity still shows. The controller's status is the memory
-        // of current content, and it is untouched, so the next real update compares against the block.
-        if case .active(let current) = status, LiveActivityPlan.holdsWorkBlock(current: current, over: content) {
-            log.info(.activity, "holding \(current.blockID) through the gap: the next block takes over")
-            content = current
+        if dismissals != nil, !storeReadable {
+            // Protected or corrupt storage may contain a dismissal we cannot see. An empty in-memory
+            // list is not permission to restart it. Retry the read on the next refresh instead.
+            return LiveActivityOutcome(content: content, action: .failed,
+                showsButtons: content.map(LiveActivityPlan.showsButtons(for:)) ?? false,
+                phoneState: LiveActivityPhoneState(activity: .unknown, startedAt: nil,
+                                                   swipeReportable: swipeReportable))
         }
-        let step = LiveActivityPlan.decide(content: content, status: status,
-                                           mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: suppressed)
+
+        // Older direct callers may provide only a resolver and a waiting Moment. They lack the raw
+        // feed needed to recover held content. Limit that fallback to a saved earlier row in this plan,
+        // and report that saved identity; never label the upcoming candidate as dismissed.
+        let priorGapDismissal: BlockIdentity? = {
+            guard perBlock else { return nil }
+            if let feedData {
+                guard let predecessor = BlockDismissal.predecessor(feedData: feedData, at: instant),
+                      BlockDismissal.isDismissed(predecessor, in: dismissed) else { return nil }
+                return predecessor.identity
+            }
+            guard content?.phase == .waiting, let candidate else { return nil }
+            if let previous = lastShown, BlockDismissal.isDismissed(previous, in: dismissed),
+               previous.identity.planDate == candidate.identity.planDate,
+               previous.identity.row < candidate.identity.row { return previous.identity }
+            return dismissed.filter {
+                $0.planDate == candidate.identity.planDate && $0.row < candidate.identity.row
+            }.max { $0.row < $1.row }
+        }()
+        let candidateHidden = candidate.map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false
+        let swipeHidden = perBlock && swipedBlockID != nil && content?.blockID == swipedBlockID
+            && content?.phase == .block
+        let hidden = perBlock ? (candidateHidden || priorGapDismissal != nil || swipeHidden) : suppressed
+        let hiddenIdentity = candidateHidden ? candidate?.identity : priorGapDismissal
+        let step: LiveActivityPlan.Step
+        if perBlock, hidden, case .active(let current) = status {
+            // A stale refresh for the prior block must not end a different block that has taken over.
+            let currentHidden = resolve(current, feedData: feedData)
+                .map { BlockDismissal.isDismissed($0, in: dismissed) } ?? false
+            if currentHidden {
+                step = .end
+            } else {
+                step = .none
+                content = current
+            }
+        } else if perBlock, hidden {
+            step = .suppressed
+        } else {
+            step = LiveActivityPlan.decide(content: content, status: status,
+                                          mayStart: LiveActivityPlan.mayStart(on: trigger), suppressed: hidden)
+        }
         var action = LiveActivityOutcome.Action.unchanged
         var running: Bool = { if case .active = status { true } else { false } }()
-
         switch step {
         case .start(let c):
             do {
                 try await controller.start(c)
+                lastActiveBlockID = c.blockID
+                lastShown = resolve(c, feedData: feedData)
+                lastShownContent = c
+                dismissalAcknowledged = false
                 startedAt = instant
                 running = true
                 action = .started
@@ -326,6 +493,9 @@ public actor LiveActivityPlanner {
         case .update(let c):
             do {
                 try await controller.update(c)
+                lastActiveBlockID = c.blockID
+                lastShown = resolve(c, feedData: feedData)
+                lastShownContent = c
                 action = .updated
                 log.info(.activity, "updated to \(c.blockID) (\(c.phase.rawValue))")
             } catch {
@@ -337,20 +507,22 @@ public actor LiveActivityPlanner {
             startedAt = nil
             running = false
             action = .ended
-            log.info(.activity, "ended: nothing left")
         case .suppressed:
             action = .suppressed
-            log.info(.activity, "start suppressed: dismissed since the app last opened")
         case .none:
-            log.debug(.activity, "no change")
+            break
         }
-
-        let activity: LiveActivityPhoneState.Activity = running ? .running : (suppressed ? .dismissed : .none)
+        let activity: LiveActivityPhoneState.Activity = running ? .running : (hidden ? .dismissed : .none)
         return LiveActivityOutcome(
             content: content,
             action: action,
             showsButtons: content.map(LiveActivityPlan.showsButtons(for:)) ?? false,
             phoneState: LiveActivityPhoneState(activity: activity, startedAt: running ? startedAt : nil,
-                                               swipeReportable: swipeReportable))
+                                               swipeReportable: swipeReportable,
+                                               dismissedBlock: (!running && hidden) ? hiddenIdentity : nil))
     }
+}
+
+public enum DismissalError: Error {
+    case storeUnavailable
 }

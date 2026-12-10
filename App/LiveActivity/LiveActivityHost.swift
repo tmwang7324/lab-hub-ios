@@ -20,28 +20,58 @@ enum LiveActivityHost {
     /// on-phone test 4 (#23); `false` makes the vault treat `dismissed` as `none`. Flip it there.
     nonisolated static let swipeReportable = false
 
-    nonisolated static let controller = ActivityKitController(swipeReportable: swipeReportable)
+    nonisolated private static let cacheDirectory = LabHubStores.cacheDirectory(config: LabHubStores.configValues())
+    nonisolated static let dismissalStore = AppGroupDismissalStore(directory: cacheDirectory)
+
+    nonisolated static let controller = ActivityKitController(
+        swipeReportable: swipeReportable,
+        identityResolver: { content in
+            guard let feed = cachedFeed() else { return nil }
+            return BlockDismissal.resolve(blockID: content.blockID, feedData: feed.body)?.identity
+        })
+    // No onDismissed: a swipe records no per-block dismissal (rolled back 2026-12-10). Only Done,
+    // Skipped and Failed dismiss a block, through the tap bridge below.
 
     /// The planner for `Refresher(liveActivity:)`. It decides starts, updates and ends from each refresh.
-    nonisolated static let planner = LiveActivityPlanner(controller: controller, swipeReportable: swipeReportable)
+    nonisolated static let planner = LiveActivityPlanner(controller: controller, swipeReportable: swipeReportable,
+                                                         dismissals: dismissalStore)
 
     nonisolated static var pushToStartTokens: AsyncStream<Data> { controller.pushToStartTokens }
     nonisolated static var updateTokens: AsyncStream<LiveActivityUpdateToken> { controller.updateTokens }
     nonisolated static var phoneStates: AsyncStream<LiveActivityPhoneState> { controller.phoneStates }
 
-    /// Starts watching tokens, activities and swipes. Idempotent.
+    private static var installation: Task<Void, Never>?
+
+    /// Installs the queue callback exactly once, including when an intent starts the app process.
     static func start() {
-        Task { await controller.beginObserving() }
+        guard installation == nil else { return }
+        installation = Task {
+            await controller.beginObserving()
+            await EventQueueHost.installPersistedHandler { event in
+                await persistQueuedDismissal(event)
+            }
+        }
     }
 
-    static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger) async {
+    /// Call before the first planner refresh: a tap saved just before process termination must replay
+    /// its local dismissal before the planner can restart that block. Nothing here waits for the vault.
+    static func prepare() async {
         start()
+        await installation?.value
+        await controller.retryPendingDismissals()
+        await EventQueueHost.retryPersistedDismissals()
+    }
+
+    static func didRefresh(_ outcome: RefreshOutcome, trigger: RefreshTrigger,
+                           publicationRevision: UInt64) async {
+        await prepare()
         let activity: LiveActivityOutcome
         if let planned = outcome.liveActivity {
             activity = planned
         } else {
             // Not wired into the Refresher: plan here, from the Moment that is on screen.
-            activity = await planner.plan(moment: outcome.moment, trigger: trigger, at: .now)
+            activity = await planner.plan(moment: outcome.moment, trigger: trigger, at: .now,
+                                          feedData: cachedFeed()?.body)
         }
         // One source of `started_at`: the controller's persisted start date, which survives a relaunch and
         // covers an activity the vault's push started. The planner's value (memory only) is a fallback for
@@ -50,8 +80,49 @@ enum LiveActivityHost {
         if state.activity == .running {
             let persisted = await controller.phoneState().startedAt
             state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
-                                           swipeReportable: state.swipeReportable)
+                                           swipeReportable: state.swipeReportable, dismissedBlock: state.dismissedBlock)
         }
-        await controller.publish(state)
+        await controller.publish(state, expectedRevision: publicationRevision)
     }
+
+    nonisolated private static func cachedFeed() -> CachedFeed? {
+        try? AppGroupFeedCache(directory: cacheDirectory).loadSynchronously()
+    }
+
+    /// The stable event receipt makes replay after a crash idempotent even before the bridge saves its
+    /// acknowledgement. The bridge retains only the hashed identity captured by the successful save.
+    /// A later feed edit cannot redirect this tap to whichever task now occupies its original row.
+    nonisolated private static func persistQueuedDismissal(_ request: QueuedBlockDismissal) async -> Bool {
+        do {
+            try await planner.dismiss(identity: request.identity, feedData: cachedFeed()?.body,
+                                      observationID: "event:" + request.eventID.uuidString)
+            await reconcileDismissalPhoneState()
+            return true
+        } catch {
+            LabHubLog.shared.error(.activity, "queued tap dismissal could not be saved (\(type(of: error))); will retry")
+            return false
+        }
+    }
+
+    /// Replaying a receipt can be a no-op because a newer response already superseded it. Select the
+    /// current/held block from the latest usable cache rather than publishing the replayed identity.
+    /// This performs no fetch and cannot start an activity in the background.
+    nonisolated private static func reconcileDismissalPhoneState() async {
+        let instant = Date()
+        guard let data = cachedFeed()?.body,
+              let moment = try? Moment.resolve(feedData: data, at: instant) else {
+            // Without a trustworthy selection, preserve whatever authoritative state is already known.
+            return
+        }
+        let revision = await controller.beginAuthoritativePublication()
+        let outcome = await planner.plan(moment: moment, trigger: .feedChangedPush, at: instant, feedData: data)
+        var state = outcome.phoneState
+        if state.activity == .running {
+            let persisted = await controller.phoneState().startedAt
+            state = LiveActivityPhoneState(activity: .running, startedAt: persisted ?? state.startedAt,
+                                           swipeReportable: state.swipeReportable, dismissedBlock: state.dismissedBlock)
+        }
+        await controller.publish(state, expectedRevision: revision)
+    }
+
 }

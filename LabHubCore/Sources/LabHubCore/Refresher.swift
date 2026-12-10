@@ -139,6 +139,7 @@ public struct Refresher: Sendable {
         var problem: RefreshProblem?
         var tokenExpiry: Date?
         var freshFeed: Feed?
+        var freshFeedData: Data?
 
         if trigger.fetchesFeed {
             do {
@@ -151,6 +152,7 @@ public struct Refresher: Sendable {
                 case 200:
                     if let body = response.body, let feed = try? Feed.decode(body, log: log) {
                         freshFeed = feed
+                        freshFeedData = body
                         let candidate = CachedFeed(body: body, fetchedAt: instant, etag: response.etag)
                         do {
                             try await store.save(candidate)
@@ -186,7 +188,7 @@ public struct Refresher: Sendable {
         var activity: LiveActivityOutcome?
         if let planner = liveActivity {
             activity = await planner.plan(moment: moment, nextKind: waitingKind(of: moment, in: feed),
-                                          trigger: trigger, at: instant)
+                                          trigger: trigger, at: instant, feedData: freshFeedData ?? cached?.body)
         }
         return RefreshOutcome(moment: moment,
                               problem: problem,

@@ -15,11 +15,22 @@ struct DoneIntent: LiveActivityIntent {
     @Parameter(title: "Block")
     var blockID: String
 
-    init() { blockID = "" }
-    init(blockID: String) { self.blockID = blockID }
+    @Parameter(title: "Task digest")
+    var taskDigest: String
+
+    @Parameter(title: "Matching tasks")
+    var originalTaskCount: Int?
+
+    init() { blockID = ""; taskDigest = ""; originalTaskCount = nil }
+    init(blockID: String, expectedIdentity: BlockIdentity? = nil) {
+        self.blockID = blockID
+        self.taskDigest = expectedIdentity?.taskDigest ?? ""
+        self.originalTaskCount = expectedIdentity?.originalTaskCount
+    }
 
     func perform() async throws -> some IntentResult {
-        await EventQueueHost.markFromIntent(blockID: blockID, status: .done)
+        guard let expected = renderedIdentity(blockID: blockID, digest: taskDigest, count: originalTaskCount) else { return .result() }
+        await EventQueueHost.markFromIntent(blockID: blockID, status: .done, expectedIdentity: expected)
         return .result()
     }
 }
@@ -30,11 +41,22 @@ struct SkippedIntent: LiveActivityIntent {
     @Parameter(title: "Block")
     var blockID: String
 
-    init() { blockID = "" }
-    init(blockID: String) { self.blockID = blockID }
+    @Parameter(title: "Task digest")
+    var taskDigest: String
+
+    @Parameter(title: "Matching tasks")
+    var originalTaskCount: Int?
+
+    init() { blockID = ""; taskDigest = ""; originalTaskCount = nil }
+    init(blockID: String, expectedIdentity: BlockIdentity? = nil) {
+        self.blockID = blockID
+        self.taskDigest = expectedIdentity?.taskDigest ?? ""
+        self.originalTaskCount = expectedIdentity?.originalTaskCount
+    }
 
     func perform() async throws -> some IntentResult {
-        await EventQueueHost.markFromIntent(blockID: blockID, status: .skipped)
+        guard let expected = renderedIdentity(blockID: blockID, digest: taskDigest, count: originalTaskCount) else { return .result() }
+        await EventQueueHost.markFromIntent(blockID: blockID, status: .skipped, expectedIdentity: expected)
         return .result()
     }
 }
@@ -47,13 +69,36 @@ struct FailedIntent: LiveActivityIntent {
     @Parameter(title: "Block")
     var blockID: String
 
-    init() { blockID = "" }
-    init(blockID: String) { self.blockID = blockID }
+    @Parameter(title: "Task digest")
+    var taskDigest: String
+
+    @Parameter(title: "Matching tasks")
+    var originalTaskCount: Int?
+
+    init() { blockID = ""; taskDigest = ""; originalTaskCount = nil }
+    init(blockID: String, expectedIdentity: BlockIdentity? = nil) {
+        self.blockID = blockID
+        self.taskDigest = expectedIdentity?.taskDigest ?? ""
+        self.originalTaskCount = expectedIdentity?.originalTaskCount
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         LabHubLog.shared.info(.activity, "button Failed pressed for \(blockID)")
-        WhatHappenedRouter.shared.show(blockID: blockID)
+        guard let expected = renderedIdentity(blockID: blockID, digest: taskDigest, count: originalTaskCount),
+              await EventQueueHost.canMark(blockID: blockID, expectedIdentity: expected) else { return .result() }
+        WhatHappenedRouter.shared.show(blockID: blockID, expectedIdentity: expected)
         return .result()
     }
+}
+
+/// An intent carries only the rendered digest/count, never the task or note. Older buttons with no
+/// captured identity cannot establish which task was shown and therefore do not mark a replacement.
+private func renderedIdentity(blockID: String, digest: String, count: Int?) -> BlockIdentity? {
+    let parts = blockID.split(separator: "#", omittingEmptySubsequences: false)
+    guard parts.count == 2, let row = Int(parts[1]), row > 0,
+          digest.count == 64, digest.allSatisfy({ $0.isHexDigit }),
+          let count, count > 0 else { return nil }
+    return BlockIdentity(planDate: String(parts[0]), taskDigest: digest.lowercased(), row: row,
+                         originalTaskCount: count)
 }

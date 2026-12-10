@@ -54,7 +54,8 @@ final class AppModel {
     /// Queues a tap and starts sending it. The send waits for the vault's run, so it runs in a `Task` with
     /// background time (the phone is usually locked right after a tap); the buttons give way to a "Marked"
     /// line at once. The what-happened form calls this for Failed, with the note.
-    func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now) {
+    func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now,
+              expectedIdentity: BlockIdentity? = nil) {
         if let existing = state.marked[blockID] {
             // First tap wins. A note typed into the form for a block that already has a tap would vanish
             // silently, so say so.
@@ -65,11 +66,17 @@ final class AppModel {
         state.marked[blockID] = status
         Task {
             let result = await Self.withBackgroundTime("send tap") {
-                await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant)
+                await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant,
+                                          expectedIdentity: expectedIdentity)
             }
             if result == nil {
                 state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
                 state.notice = "Can't mark this block yet: today's plan isn't loaded. Pull down to refresh."
+            }
+            if result == .notSaved {
+                state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
+            } else if result != nil, await EventQueueHost.hasPendingDismissal() {
+                state.notice = "Your tap is saved. Its tracker could not be dismissed yet; the app will retry."
             }
             state.sendProblem = await EventQueueHost.shared.lastProblem
         }
@@ -127,6 +134,9 @@ final class AppModel {
     func refresh(_ trigger: RefreshTrigger, at instant: Date = .now) async {
         let ticket = nextTicket
         nextTicket += 1
+        // Install/replay safely queued dismissals before the planner considers starting a tracker.
+        await LiveActivityHost.prepare()
+        let publicationRevision = await LiveActivityHost.controller.publicationRevision()
         let outcome = await refresher.refresh(trigger: trigger, at: instant)
         // Read before the guard and assigned together with the Moment below, with no suspension in between,
         // so the card and the timeline always come from the same refresh.
@@ -148,7 +158,7 @@ final class AppModel {
         // Every refresh (launch, foreground, pull, feed push, and the minute tick) sends what is still waiting.
         // Not awaited: a send waits for the vault's run.
         Task { await drainQueue() }
-        await LiveActivityHost.didRefresh(outcome, trigger: trigger)
+        await LiveActivityHost.didRefresh(outcome, trigger: trigger, publicationRevision: publicationRevision)
     }
 
     /// The timeline from the cached feed. No cache, or one that doesn't decode, gives no rows: the Moment

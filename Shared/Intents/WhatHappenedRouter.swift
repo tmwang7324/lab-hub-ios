@@ -3,6 +3,7 @@
 // `pending` is set (see App/LiveActivity/WhatHappenedView.swift).
 
 import Foundation
+import LabHubCore
 import Observation
 
 @MainActor
@@ -12,14 +13,16 @@ final class WhatHappenedRouter {
 
     struct Request: Identifiable, Equatable {
         let id = UUID()
-        /// Only the block id: the form sends it with the note, and never needs plan text itself.
+        /// The block id and optional digest snapshot; the form never needs task text itself.
         let blockID: String
+        /// The identity displayed by a Live Activity, retained while the note is being written.
+        var expectedIdentity: BlockIdentity? = nil
     }
 
     /// Set when the button is pressed; the app clears it when the screen is dismissed.
     var pending: Request?
 
-    func show(blockID: String) {
-        pending = Request(blockID: blockID)
+    func show(blockID: String, expectedIdentity: BlockIdentity? = nil) {
+        pending = Request(blockID: blockID, expectedIdentity: expectedIdentity)
     }
 }
