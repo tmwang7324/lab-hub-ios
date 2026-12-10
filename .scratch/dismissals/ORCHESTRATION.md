@@ -19,10 +19,10 @@ Codex review: independent adversarial subagent in this session; no external watc
 ### Layer 2 (fixed point: cfe17174db42f6ccde56de2084fef32e790fc964)
 | Ticket | Owns | Tests | Blocked by | Status |
 |---|---|---|---|---|
-| #39 planner and persistence | LiveActivityPlan.swift, BlockDismissal.swift, AppGroupDismissalStore.swift; Refresher.swift integration | supplied LiveActivityDismissalTests.swift (unchanged); new regressions | #38 | running, isolated worktree |
-| #39 production integration | App/LiveActivity/LiveActivityHost.swift, ActivityKitController.swift | package coverage plus Mac build required | #38 | running, separate integration owner |
-| #40 visibility | WorkBlockHold.swift (shared integration through #39 owner) | WorkBlockHoldTests.swift | #38 | implementation committed; awaiting integration/review |
-| #41 and vault #40 | vault live_activity_tick.py, log_block.py, relevant workflow | corresponding Python tests | #38 | running, scripts-only snapshot preserving full remote tree on publication |
+| #39 planner and persistence | LiveActivityPlan.swift, BlockDismissal.swift, AppGroupDismissalStore.swift; Refresher.swift integration | supplied LiveActivityDismissalTests.swift (unchanged); new regressions | #38 | implemented; council accepted, Mac verification pending |
+| #39 production integration | App/LiveActivity/LiveActivityHost.swift, ActivityKitController.swift | package coverage plus Mac build required | #38 | implemented; council accepted, phone verification pending |
+| #40 visibility | WorkBlockHold.swift (shared integration through #39 owner) | WorkBlockHoldTests.swift | #38 | implemented and integrated; council accepted |
+| #41 and vault #40 | vault live_activity_tick.py, log_block.py, relevant workflow | corresponding Python tests | #38 | implemented in vault PR9; 156 tests pass |
 
 ### Layer 3
 | Ticket | Owns | Tests | Blocked by | Status |
@@ -48,10 +48,10 @@ Reviewed cfe1717..5aa15ae; vault b160312..d9cd13f. Three independent general-pur
 | Council | Sources | Decision | Status |
 |---|---|---|---|
 | C1 | S1, X2 | fix, authoritative observed identity before next candidate | fixed 795156f |
-| C2 | S2, P3 | fix, persist/retain displayed snapshot and abstain unknown associations | controller fixed 6ce10c0, residual core follow-up pending |
+| C2 | S2, P3 | fix, persist/retain displayed snapshot and abstain unknown associations | fixed 6ce10c0/89c2958; final verification accepted |
 | C3 | P1, X3 | fix, defer starts on unreadable state | fixed 795156f |
 | C4 | P2, X1 | fix, predecessor suppression independent of work-hold | fixed 795156f |
-| C5 | P4 | fix via additive contract issue46; optional cardinality + atomic authoritative recording revision | phone partial 795156f; vault 8b5254b/PR9, 156 tests pass; recording follow-up pending |
+| C5 | P4 | fix via additive contract issue46; optional cardinality + atomic authoritative recording revision | fixed 89c2958; vault 8b5254b/PR9, 156 tests pass; atomic receipts9b9b40a |
 
 Orchestrator overrides council C5 ask: #46 is a necessary additive implementation contract fix within authorized spec37, with no stable-UUID/product identity change. Supplied/all pre-existing Swift tests remain unchanged.
 
