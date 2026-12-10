@@ -29,8 +29,8 @@ enum LiveActivityHost {
             guard let feed = cachedFeed() else { return nil }
             return BlockDismissal.resolve(blockID: content.blockID, feedData: feed.body)?.identity
         },
-        onDismissed: { content, identity in
-            await persistSwipe(content: content, identity: identity)
+        onDismissed: { content, identity, activityID in
+            await persistSwipe(content: content, identity: identity, activityID: activityID)
         })
 
     /// The planner for `Refresher(liveActivity:)`. It decides starts, updates and ends from each refresh.
@@ -89,9 +89,9 @@ enum LiveActivityHost {
         try? AppGroupFeedCache(directory: cacheDirectory).loadSynchronously()
     }
 
-
-    /// The event contains the task/duplicate-count snapshot from the successful queue save. A later
-    /// feed edit must not redirect this tap to whichever task now occupies its original row.
+    /// The stable event receipt makes replay after a crash idempotent even before the bridge saves its
+    /// acknowledgement. The event contains the task/duplicate-count snapshot from the successful save.
+    /// A later feed edit must not redirect this tap to whichever task now occupies its original row.
     nonisolated private static func persistQueuedDismissal(_ event: BlockEvent) async -> Bool {
         let parts = event.blockID.split(separator: "#", omittingEmptySubsequences: false)
         guard parts.count == 2, let row = Int(parts[1]), row > 0 else {
@@ -101,7 +101,8 @@ enum LiveActivityHost {
         let identity = BlockIdentity(planDate: String(parts[0]), taskText: event.taskText, row: row,
                                      originalTaskCount: event.originalTaskCount)
         do {
-            try await planner.dismiss(identity: identity, feedData: cachedFeed()?.body)
+            try await planner.dismiss(identity: identity, feedData: cachedFeed()?.body,
+                                      observationID: "event:" + event.eventID.uuidString)
             await controller.publishPersistedDismissal(identity)
             return true
         } catch {
@@ -112,7 +113,7 @@ enum LiveActivityHost {
 
     /// Use the identity captured while the block was displayed, so a row edit cannot redirect a swipe.
     nonisolated private static func persistSwipe(content: LiveActivityContentState,
-                                                 identity: BlockIdentity?) async -> BlockIdentity? {
+                                                 identity: BlockIdentity?, activityID: String) async -> BlockIdentity? {
         let feed = cachedFeed()?.body
         guard let dismissed = identity else {
             // With no original identity, a task now on the old row may be unrelated. Never guess.
@@ -120,7 +121,7 @@ enum LiveActivityHost {
             return nil
         }
         do {
-            try await planner.dismiss(identity: dismissed, feedData: feed)
+            try await planner.dismiss(identity: dismissed, feedData: feed, observationID: "swipe:" + activityID)
             return dismissed
         } catch {
             LabHubLog.shared.error(.activity, "swipe dismissal could not be saved (\(type(of: error))); will retry")
