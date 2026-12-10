@@ -29,7 +29,7 @@ struct AppGroupDismissalStoreTests {
         #expect(Set(try app.load()) == Set([first, second]))
     }
 
-    @Test func corruptDismissalsArePreservedAndCannotBeOverwritten() throws {
+    @Test func corruptDismissalsAreMovedAsideAndReadAsEmpty() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -37,9 +37,11 @@ struct AppGroupDismissalStoreTests {
         let bytes = Data("unreadable dismissal list".utf8)
         try bytes.write(to: file)
         let store = AppGroupDismissalStore(directory: root)
-        #expect(throws: (any Error).self) { try store.load() }
-        #expect(throws: (any Error).self) { try store.save([]) }
-        #expect(try Data(contentsOf: file) == bytes)
+        #expect(try store.load().isEmpty)
+        #expect(try Data(contentsOf: root.appendingPathComponent(AppGroupDismissalStore.corruptFileName)) == bytes)
+        let id = BlockIdentity(planDate: "2026-11-20", taskText: "Task 1", row: 1)
+        try store.save([id])
+        #expect(try store.load() == [id])
     }
 
     @Test func storedIdentitiesNeverContainTaskText() throws {

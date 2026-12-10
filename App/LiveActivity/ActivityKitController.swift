@@ -75,8 +75,10 @@ actor ActivityKitController: LiveActivityController {
                 displayedBlocks = saved.displayed
                 pendingDismissals = saved.pending
             } else {
-                snapshotStorageReadable = false
-                log.warning(.activity, "activity identity snapshots unreadable; preserving stored bytes")
+                // Unreadable snapshots would block every later save. Drop them: the activities still showing
+                // are captured again from their content, and an unknown one abstains (no guessed identity).
+                defaults.removeObject(forKey: Self.snapshotsKey)
+                log.warning(.activity, "activity identity snapshots unreadable (\(data.count) bytes); cleared")
             }
         }
         (pushToStartTokens, pushToStartContinuation) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(1))
@@ -213,7 +215,8 @@ actor ActivityKitController: LiveActivityController {
             userDismissed = true
             // Its own content remains available even if Activity.activities no longer contains this id.
             capture(content, for: id)
-            pendingDismissals[id] = displayedBlocks[id]
+            // Only a swipe with a known identity can be saved; one without stays unattributed (as in observe()).
+            if let snapshot = displayedBlocks[id], snapshot.identity != nil { pendingDismissals[id] = snapshot }
             saveSnapshots()
             log.info(.activity, "the activity was dismissed from the lock screen")
             await savePendingDismissal(id: id)
