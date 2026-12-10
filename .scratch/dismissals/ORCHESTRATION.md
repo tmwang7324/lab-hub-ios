@@ -2,7 +2,7 @@
 
 Spec: #37 (tickets #38–42), ADR 0006
 Batch start SHA: cfe17174db42f6ccde56de2084fef32e790fc964
-Status: running
+Status: running (implementation and source reviews complete; Mac/phone verification pending)
 Tests by: claude
 Tests PR: #44, claude/dismissals-layer-2-tests (explicit handoff; supplied tests preserved)
 Contract PR: #43, claude/dismissals-layer-1 (reported 424 passing tests; independently reviewed, not merged here)
@@ -27,7 +27,7 @@ Codex review: independent adversarial subagent in this session; no external watc
 ### Layer 3
 | Ticket | Owns | Tests | Blocked by | Status |
 |---|---|---|---|---|
-| #42 buttons and rejection visibility | Shared/EventQueueHost.swift, Shared/Intents/LiveActivityIntents.swift, App/LiveActivity/WhatHappenedView.swift, App/Views/BlockButtonsView.swift, EventQueue.swift; explicit AppModel integration if needed | new queue/dismissal regression tests | #39, #40 | todo |
+| #42 buttons and rejection visibility | Shared/EventQueueHost.swift, Shared/Intents/LiveActivityIntents.swift, App/LiveActivity/WhatHappenedView.swift, App/Views/BlockButtonsView.swift, EventQueue.swift; explicit AppModel integration if needed | new queue/dismissal regression tests | #39, #40 | implemented; council accepted at 1f0a459, Mac/phone checks pending |
 
 ## Review log
 
@@ -60,3 +60,22 @@ Orchestrator overrides council C5 ask: #46 is a necessary additive implementatio
 Council verification at89c2958: C1–C5 fixed; C2 residual raw-row capture and C5 fresh-action/stale-writer conflict resolved in89c2958. Optional recording provenance stays internal; vault needs only original_task_count in the single reported identity. Vault156 tests pass; Swift/build unavailable. Proceed to#42. No findings left by choice.
 
 Companion vault PR: https://github.com/tmwang7324/Obsidian-Notes/pull/9, remote204cb30.
+
+## Final layer 3 review
+
+Fixed point:2c90a340b4c366056e328b918309b5c50c61f0bd. Initialreview90fb000; finalsource1f0a4596791b4f8a110f61947575ee8c31a926c0. Standards, Spec, and gpt-6.1-terra adversarial reports reconciled by independent council. Final targeted verification accepts all fixes, subject to Mac/phone checks.
+
+| Council | Sources | Decision | Status |
+|---|---|---|---|
+| C1 | S1, P1, X1 | fix, retain delivered tap until local retry evidence is safe; allow later delivery | fixed b74abfa; staging/restart and cleanup regressions added |
+| C2 | P2 | fix, carry trusted rendered digest/count through all buttons and Failed Submit; validate again before enqueue | fixed 1f0a459; six identity regressions added |
+| C3 | X2 (narrowed) | fix stale dismissed-state publication; original running example rejected as already guarded | fixed 5ea22e6/5fa1319; reserve revision before authoritative planning and reject older publications |
+
+Additional replay crash window fixed9b9b40a: observation receipts and task-group revision commit atomically. No chosen findings left. Protected tests unchanged (git diff --diff-filter=M cfe17174 -- LabHubCore/Tests is empty).
+
+## Handoff
+
+- Implementation PR45 stays draft for `cd LabHubCore && swift test` and unsigned Xcode build on a Mac; phone checks include Done/Skipped, Failed Submit/Cancel, background swipe, restart and next-block takeover. No Swift pass is claimed.
+- Companion vault PR9, published204cb30: root independently confirms156 Python tests pass.
+- No issues closed and no PR merged by this session. Claude can review the stacked PRs and centralized findings.
+- Full review report remains local under code review/2026-12-09-dismissals-batch.md (not committed per skill) and is posted to PR45. Explain-code runs once after all source reviews/fixes.
