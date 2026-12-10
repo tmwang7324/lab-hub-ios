@@ -42,7 +42,7 @@ actor ActivityKitController: LiveActivityController {
     private let defaults: UserDefaults
     private let swipeReportable: Bool
     private let identityResolver: @Sendable (LiveActivityContentState) -> BlockIdentity?
-    private let onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?) async -> BlockIdentity?)?
+    private let onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?, String) async -> BlockIdentity?)?
     private static let startDatesKey = "LiveActivityStartDates"
     private static let snapshotsKey = "LiveActivityDisplayedSnapshots"
 
@@ -63,7 +63,7 @@ actor ActivityKitController: LiveActivityController {
 
     init(swipeReportable: Bool, log: LabHubLog = .shared, defaults: UserDefaults = .standard,
          identityResolver: @escaping @Sendable (LiveActivityContentState) -> BlockIdentity? = { _ in nil },
-         onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?) async -> BlockIdentity?)? = nil) {
+         onDismissed: (@Sendable (LiveActivityContentState, BlockIdentity?, String) async -> BlockIdentity?)? = nil) {
         self.swipeReportable = swipeReportable
         self.log = log
         self.defaults = defaults
@@ -233,7 +233,7 @@ actor ActivityKitController: LiveActivityController {
         guard !savingDismissals.contains(id), let pending = pendingDismissals[id], let onDismissed else { return }
         savingDismissals.insert(id)
         defer { savingDismissals.remove(id) }
-        guard let saved = await onDismissed(pending.content, pending.identity) else { return }
+        guard let saved = await onDismissed(pending.content, pending.identity, id) else { return }
         pendingDismissals[id] = nil
         saveSnapshots()
         // A new block may have started while the handler suspended. Its phone state takes precedence.
