@@ -79,3 +79,9 @@ Additional replay crash window fixed9b9b40a: observation receipts and task-group
 - Companion vault PR9, published204cb30: root independently confirms156 Python tests pass.
 - No issues closed and no PR merged by this session. Claude can review the stacked PRs and centralized findings.
 - Full review report remains local under code review/2026-12-09-dismissals-batch.md (not committed per skill) and is posted to PR45. Explain-code runs once after all source reviews/fixes.
+
+## Explicit integration ownership extensions
+
+Council C2 required #42 to own Widget/LiveActivity/{LiveActivityPresentation,LabHubLiveActivity}.swift, Shared/Intents/{LiveActivityIntents,WhatHappenedRouter}.swift, App/LiveActivity/WhatHappenedView.swift and core BlockLookup.swift, with new RenderedBlockTapIdentityTests.swift. The app integration owner alone changed AppModel.mark/refresh and Host/Controller publication. These extend the ticket's original file list to preserve the rendered identity end to end; no parallel worker edited the same worktree files.
+
+Contract-fix #46 additionally permits optional queued duplicate metadata, DismissalStore.record and stable observation receipts; old API calls and wire payloads remain readable.
