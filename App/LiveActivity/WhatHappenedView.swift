@@ -47,7 +47,8 @@ struct WhatHappenedSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $router.pending) { request in
             WhatHappenedView(blockID: request.blockID, submit: { blockID, note in
-                AppModel.shared.mark(blockID: blockID, status: .failed, note: note)
+                AppModel.shared.mark(blockID: blockID, status: .failed, note: note,
+                                     expectedIdentity: request.expectedIdentity)
             }, close: { router.pending = nil })
         }
     }
