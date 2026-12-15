@@ -67,21 +67,25 @@ _Avoid_: done for today, no plan today
 ### Writing back from the phone
 
 **Block button**:
-Done, Failed or Skipped on a work block, tapped on the Live Activity or in the app; both behave the same. Failed also opens the what-happened note.
+Done or Skip on a work block whose status is still planned or missed, tapped on the Live Activity or on any work block in the app's timeline (past, current or future); both behave the same. Skip also opens the what-happened note. A block that is done, skipped or failed shows its status instead, and that status is final.
 _Avoid_: action, tab, intent
 
 **Block activity dismissal**:
-The removal of the current block's Live Activity by a swipe or block button. Done and Skipped dismiss it after the event is safely queued; Failed dismisses it after the note is submitted. Closing the note without submitting leaves the block unmarked and the activity visible. A swipe does not change the block’s outcome. A block button has the same dismissal effect whether tapped in the app or on the Live Activity. A dismissal remains in effect for that block across app and phone restarts; the next block can have its own Live Activity when it starts.
+The removal of the current block's Live Activity by a swipe or block button. Done dismisses it after the event is safely queued; Skip dismisses it after the note is submitted. Closing the note without submitting leaves the block unmarked and the activity visible. A swipe does not change the block’s outcome. A block button has the same dismissal effect whether tapped in the app or on the Live Activity. A dismissal remains in effect for that block across app and phone restarts; the next block can have its own Live Activity when it starts.
 _Avoid_: completing the Live Activity
 
 **Block event**:
 One tap on a block button, recorded with its own id, the block as the tap saw it (id and task text), the status, the tap time and an optional what-happened note.
 _Avoid_: log, tap log, message
 
+**Late done**:
+A Done tapped after the block's end minute (a 9:00 end: 9:00:59 is on time, 9:01 is late). The vault, not the phone, judges it by the tap time and records the block as failed, with the tap time as its actual end.
+_Avoid_: overrun, failed tap
+
 **Event queue**:
 The phone's first-in-first-out list of block events not yet accepted by the vault. It sends one at a time and survives the app being closed.
 _Avoid_: outbox, backlog
 
 **What-happened note**:
-Free text you write about a block after tapping Failed. It is saved word for word in that day's journal under the block's time and task; it never changes the plan.
+Free text you write about a block after tapping Skip. Submitting it empty still marks the block skipped; closing it without submitting marks nothing. A non-empty note is saved word for word in that day's journal under the block's time and task; it never changes the plan.
 _Avoid_: reflection (that is the end-of-block "How did it go?" flow), comment, log
