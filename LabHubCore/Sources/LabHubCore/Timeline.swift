@@ -22,6 +22,15 @@ public struct TimelineRow: Equatable, Sendable, Identifiable {
 
     public var id: String { blockID }
 
+    /// Whether Done and Skip can be offered on this row: a work block still planned or missed. A break,
+    /// and a done, skipped or failed block (its status is final), can't be marked.
+    public var canMark: Bool {
+        switch status {
+        case .planned, .missed: !isBreak
+        case .done, .failed, .skipped: false
+        }
+    }
+
     public init(blockID: String, start: Date, end: Date, text: String, status: Status, isBreak: Bool, isCurrent: Bool) {
         self.blockID = blockID
         self.start = start

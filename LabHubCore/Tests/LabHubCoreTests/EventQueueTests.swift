@@ -81,7 +81,7 @@ struct EventQueueTests {
         await tap(queue, "2026-11-20#1", .done)
         await tap(queue, "2026-11-20#1", .skipped)
         #expect(await queue.pending == 1)
-        #expect(await queue.waitingMarks == ["2026-11-20#1": .done])
+        #expect(await queue.waitingMarks.mapValues(\.status) == ["2026-11-20#1": .done])
         #expect(Set(sender.sentEvents.map(\.eventID)).count == 1)  // only the first event was ever sent
         #expect(store.stored.map(\.status) == [.done])
     }
@@ -314,5 +314,40 @@ struct EventQueueTests {
         let all = recorder.messages(.info, .activity) + recorder.messages(.warning, .activity) + recorder.messages(.error, .activity)
         #expect(!all.isEmpty)
         #expect(all.allSatisfy { !$0.contains("Secret") })
+    }
+
+    @Test("waiting marks carry each waiting tap's status and tap time")
+    func waitingMarksCarryTapTime() async {
+        let (queue, _, _) = makeQueue(script: [.failure(FakeError.offline), .failure(FakeError.offline)])
+        await tap(queue, "2026-11-20#1", .done, at: "2026-11-20 10:31")
+        await tap(queue, "2026-11-20#2", .skipped, at: "2026-11-20 10:05")
+        let marks = await queue.waitingMarks
+        #expect(marks["2026-11-20#1"] == WaitingMark(status: .done, tappedAt: ny("2026-11-20 10:31")))
+        #expect(marks["2026-11-20#2"] == WaitingMark(status: .skipped, tappedAt: ny("2026-11-20 10:05")))
+        #expect(marks.count == 2)
+    }
+
+    @Test("waiting marks keep the tap time after a reload from the store")
+    func waitingMarksSurviveReload() async {
+        let first = makeQueue(script: [.failure(FakeError.offline)])
+        await tap(first.queue, "2026-11-20#1", .done, at: "2026-11-20 10:31")
+        // A new queue over the same store, as after a restart.
+        let (second, _, _) = makeQueue(store: first.store)
+        #expect(await second.waitingMarks == ["2026-11-20#1": WaitingMark(status: .done, tappedAt: ny("2026-11-20 10:31"))])
+    }
+
+    @Test("a first tap's time stays when a second tap on the block is ignored")
+    func firstTapTimeWins() async {
+        let (queue, _, _) = makeQueue(script: [.failure(FakeError.offline), .failure(FakeError.offline)])
+        await tap(queue, "2026-11-20#1", .done, at: "2026-11-20 10:31")
+        await tap(queue, "2026-11-20#1", .skipped, at: "2026-11-20 10:40")
+        #expect(await queue.waitingMarks == ["2026-11-20#1": WaitingMark(status: .done, tappedAt: ny("2026-11-20 10:31"))])
+    }
+
+    @Test("an old queued failed event still decodes")
+    func oldFailedEventStillDecodes() throws {
+        let json = #"{"eventID":"6F9619FF-8B86-D011-B42D-00C04FC964FF","blockID":"2026-11-20#1","taskText":"Task 1","status":"failed","tappedAt":"2026-11-20T15:31:00Z"}"#
+        let event = try JSONDecoder().decode(BlockEvent.self, from: Data(json.utf8))
+        #expect(event.status == .failed)
     }
 }

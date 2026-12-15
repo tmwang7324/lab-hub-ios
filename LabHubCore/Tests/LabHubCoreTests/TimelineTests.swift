@@ -87,3 +87,88 @@ struct TimelineTests {
         #expect(throws: (any Error).self) { try DayTimeline.rows(feedData: Data("nope".utf8), at: ny("2026-11-20 10:00")) }
     }
 }
+
+// Ticket #51 (spec #50, seam 3): the late-done rule and which rows can be marked.
+
+@Suite("LateDone")
+struct LateDoneTests {
+    private func instant(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+    @Test("a Done in the end minute is on time; the next minute is late (9:00 end)")
+    func minuteBoundary() {
+        let end = ny("2026-11-20 09:00")
+        let zone = TimeZone(identifier: "America/New_York")!
+        #expect(!LateDone.isLateDone(tappedAt: end - 1, end: end, timeZone: zone))    // 8:59:59
+        #expect(!LateDone.isLateDone(tappedAt: end, end: end, timeZone: zone))        // 9:00:00
+        #expect(!LateDone.isLateDone(tappedAt: end + 40, end: end, timeZone: zone))   // 9:00:40
+        #expect(!LateDone.isLateDone(tappedAt: end + 59, end: end, timeZone: zone))   // 9:00:59
+        #expect(LateDone.isLateDone(tappedAt: end + 60, end: end, timeZone: zone))    // 9:01:00
+        #expect(LateDone.isLateDone(tappedAt: end + 3600, end: end, timeZone: zone))
+    }
+
+    @Test("the boundary holds in a plan time zone that is not UTC and not a whole hour from it")
+    func minuteBoundaryInAnotherZone() {
+        let kolkata = TimeZone(identifier: "Asia/Kolkata")!  // UTC+5:30
+        let end = instant("2026-11-20T09:00:00+05:30")
+        #expect(!LateDone.isLateDone(tappedAt: instant("2026-11-20T09:00:59+05:30"), end: end, timeZone: kolkata))
+        #expect(LateDone.isLateDone(tappedAt: instant("2026-11-20T09:01:00+05:30"), end: end, timeZone: kolkata))
+    }
+
+    @Test("an end with seconds counts by its minute: a 9:00:30 end still gives until 9:00:59")
+    func endWithSeconds() {
+        let zone = TimeZone(identifier: "America/New_York")!
+        let end = ny("2026-11-20 09:00") + 30
+        #expect(!LateDone.isLateDone(tappedAt: ny("2026-11-20 09:00") + 59, end: end, timeZone: zone))
+        #expect(LateDone.isLateDone(tappedAt: ny("2026-11-20 09:01"), end: end, timeZone: zone))
+    }
+
+    @Test("a tap on another day than the end is judged by the whole date, not the clock time")
+    func nextDayIsLate() {
+        let zone = TimeZone(identifier: "America/New_York")!
+        #expect(LateDone.isLateDone(tappedAt: ny("2026-11-21 08:00"), end: ny("2026-11-20 09:00"), timeZone: zone))
+        #expect(!LateDone.isLateDone(tappedAt: ny("2026-11-19 10:00"), end: ny("2026-11-20 09:00"), timeZone: zone))
+    }
+}
+
+@Suite("TimelineRow can mark")
+struct TimelineCanMarkTests {
+    private func row(_ status: String, kind: String = "work") throws -> TimelineRow {
+        let data = try Fixture.mutatedBlock("feed-2026-11-20", id: "2026-11-20#1") { block in
+            block["status"] = status
+            block["kind"] = kind
+        }
+        return try #require(DayTimeline.rows(feedData: data, at: ny("2026-11-20 10:00")).first)
+    }
+
+    @Test("a planned or missed work block can be marked", arguments: ["planned", "missed"])
+    func plannedAndMissed(status: String) throws {
+        #expect(try row(status).canMark)
+    }
+
+    @Test("a done, skipped or failed work block can't: its status is final", arguments: ["done", "skipped", "failed"])
+    func answered(status: String) throws {
+        #expect(try !row(status).canMark)
+    }
+
+    @Test("a break can never be marked, whatever its status", arguments: ["planned", "missed", "done", "skipped", "failed"])
+    func breaks(status: String) throws {
+        let result = try row(status, kind: "break")
+        #expect(result.isBreak)
+        #expect(!result.canMark)
+    }
+
+    @Test("a block the feed gives no status is planned, so it can be marked")
+    func noStatus() throws {
+        let data = try Fixture.mutatedBlock("feed-2026-11-20", id: "2026-11-20#1") { $0["status"] = nil }
+        let first = try #require(DayTimeline.rows(feedData: data, at: ny("2026-11-20 10:00")).first)
+        #expect(first.canMark)
+    }
+
+    @Test("a past, current and future work block can all be marked")
+    func anyTime() throws {
+        // At 10:45, block 1 (09:30-10:30) is past, block 2 is current, block 3 is still ahead.
+        let rows = try DayTimeline.rows(feedData: Fixture.data("feed-2026-11-20"), at: ny("2026-11-20 10:45"))
+        #expect(rows.map(\.canMark) == [true, true, true])
+    }
+}
+

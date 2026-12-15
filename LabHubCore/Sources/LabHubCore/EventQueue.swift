@@ -37,6 +37,18 @@ public enum EnqueueResult: Equatable, Sendable {
     case notSaved
 }
 
+/// A tap still represented by the queue: its status and when it was tapped, so a surface can rebuild
+/// "Marked done (late)" (through `LateDone`) after a refresh or restart.
+public struct WaitingMark: Equatable, Sendable {
+    public let status: TapStatus
+    public let tappedAt: Date
+
+    public init(status: TapStatus, tappedAt: Date) {
+        self.status = status
+        self.tappedAt = tappedAt
+    }
+}
+
 public actor EventQueue {
     /// How many times a refused event is tried before it is held back.
     public static let maxRefusals = 3
@@ -108,8 +120,9 @@ public actor EventQueue {
 
     /// Taps still represented by the queue, including delivered events awaiting a local dismissal.
     /// Retaining "Marked" prevents a contradictory second tap while that recovery evidence remains.
-    public var waitingMarks: [String: TapStatus] {
-        Dictionary(markedEvents.map { ($0.blockID, $0.status) }, uniquingKeysWith: { _, later in later })
+    public var waitingMarks: [String: WaitingMark] {
+        Dictionary(markedEvents.map { ($0.blockID, WaitingMark(status: $0.status, tappedAt: $0.tappedAt)) },
+                   uniquingKeysWith: { _, later in later })
     }
 
     /// The one entry point for a tap, used by the app and by the Live Activity's buttons: build the event

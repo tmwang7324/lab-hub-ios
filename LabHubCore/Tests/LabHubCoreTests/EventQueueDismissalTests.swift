@@ -188,7 +188,7 @@ struct EventQueueDismissalTests {
         #expect(sender.sentEvents.map(\.blockID) == ["2026-11-20#1"])
         #expect(await queue.pending == 0)
         #expect(store.stored.map(\.blockID) == ["2026-11-20#1"])
-        #expect(await queue.waitingMarks == ["2026-11-20#1": .done])
+        #expect(await queue.waitingMarks.mapValues(\.status) == ["2026-11-20#1": .done])
         #expect(await queue.enqueue(blockID: "2026-11-20#1", taskText: "Task 1", status: .skipped,
                                      note: nil, at: ny("2026-11-20 10:01")) == .duplicate)
         _ = await queue.markBlock(blockID: "2026-11-20#2", taskText: "Task 2", status: .skipped,
@@ -228,7 +228,7 @@ struct EventQueueDismissalTests {
         await probe.setAccepts(true)
         await queue.replayPersistedEvents()
         #expect(await queue.pending == 0)
-        #expect(await queue.waitingMarks == ["2026-11-20#1": .done])
+        #expect(await queue.waitingMarks.mapValues(\.status) == ["2026-11-20#1": .done])
         #expect(store.stored.count == 1)
         store.saveError = nil
         await queue.replayPersistedEvents()
