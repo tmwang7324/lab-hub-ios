@@ -44,26 +44,29 @@ final class AppModel {
         self.state = initial
     }
 
-    /// A tap on Done or Skipped for the block the Moment names (see `mark(blockID:status:note:at:)`). Failed
-    /// doesn't come here: it opens the what-happened form, which sends the Failed event with its note.
-    func mark(_ status: TapStatus, at instant: Date = .now) {
-        guard case .inBlock(_, let blockID, _, _, _) = state.moment else { return }
+    /// A tap on Done for a block (the current card or a timeline row; see `mark(blockID:status:note:at:)`).
+    /// Skip doesn't come here: it opens the what-happened form, which sends the Skipped event with its note.
+    func mark(_ status: TapStatus, blockID: String, at instant: Date = .now) {
         mark(blockID: blockID, status: status, note: nil, at: instant)
     }
 
     /// Queues a tap and starts sending it. The send waits for the vault's run, so it runs in a `Task` with
     /// background time (the phone is usually locked right after a tap); the buttons give way to a "Marked"
-    /// line at once. The what-happened form calls this for Failed, with the note.
+    /// line at once. The what-happened form calls this for Skip, with the note. The block is looked up in
+    /// `state.timeline` (not the Moment, so a past or future block works); a row that can't be marked
+    /// (a break, or already done, skipped or failed) is ignored. `failed` is never created here: the vault
+    /// decides it from a late Done (ADR 0008).
     func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now,
               expectedIdentity: BlockIdentity? = nil) {
+        if let row = state.timeline.first(where: { $0.blockID == blockID }), !row.canMark { return }
         if let existing = state.marked[blockID] {
             // First tap wins. A note typed into the form for a block that already has a tap would vanish
             // silently, so say so.
-            if note != nil { state.notice = "This block is already marked \(existing.rawValue), so your note was not sent." }
+            if note != nil { state.notice = "This block is already marked \(existing.status.rawValue), so your note was not sent." }
             return
         }
         state.notice = nil
-        state.marked[blockID] = status
+        state.marked[blockID] = WaitingMark(status: status, tappedAt: instant)
         Task {
             let result = await Self.withBackgroundTime("send tap") {
                 await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant,
@@ -116,7 +119,7 @@ final class AppModel {
             let queue = EventQueueHost.shared
             for await count in await queue.pendingCounts() {
                 state.pendingEvents = count
-                for (blockID, status) in await queue.waitingMarks { state.marked[blockID] = status }
+                for (blockID, mark) in await queue.waitingMarks { state.marked[blockID] = mark }
                 if count > 0, await queue.saveFailed {
                     state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
                 }

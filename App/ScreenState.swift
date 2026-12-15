@@ -28,8 +28,9 @@ struct ScreenState: Equatable {
     var timeline: [TimelineRow] = []
     /// How many taps the Event queue still has to send (`EventQueue.pendingCounts`).
     var pendingEvents = 0
-    /// Blocks tapped Done or Skipped in this session, so the buttons give way to a "Marked" line.
-    var marked: [String: TapStatus] = [:]
+    /// Blocks tapped Done or Skip and not yet answered by the feed, so the buttons give way to a "Marked" line.
+    /// Keeps the tap time (`EventQueue.waitingMarks`) so "Marked done (late)" can be rebuilt after a refresh.
+    var marked: [String: WaitingMark] = [:]
     /// Why the queue is holding taps, when it is (`EventQueue.lastProblem`).
     var sendProblem: SendProblem?
     /// One line about a tap that did not go through (not accepted, or the plan wasn't loaded). Cleared by the next tap.

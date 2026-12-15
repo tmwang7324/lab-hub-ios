@@ -6,6 +6,14 @@ import SwiftUI
 
 struct DayTimelineView: View {
     let rows: [TimelineRow]
+    /// Taps waiting for the feed (`ScreenState.marked`).
+    var marked: [String: WaitingMark] = [:]
+    var mark: (String, TapStatus) -> Void = { _, _ in }
+    /// Opens the what-happened form for Skip.
+    var skip: (String) -> Void = { _ in }
+
+    /// The row whose Done and Skip are showing; one at a time.
+    @State private var expanded: String?
 
     var body: some View {
         if rows.isEmpty {
@@ -13,32 +21,55 @@ struct DayTimelineView: View {
                 .foregroundStyle(.secondary)
         } else {
             ForEach(rows) { row in
-                TimelineRowView(row: row)
+                TimelineRowView(row: row, waiting: marked[row.blockID], isExpanded: expanded == row.blockID,
+                                toggle: { expanded = expanded == row.blockID ? nil : row.blockID },
+                                done: { expanded = nil; mark(row.blockID, .done) },
+                                skip: { expanded = nil; skip(row.blockID) })
             }
         }
     }
 }
 
+/// One block. A row that can be marked (`canMark`) is tappable and then shows Done and Skip; a tap
+/// waiting for the feed shows "Marked ..." in their place; any other row just shows its status.
 struct TimelineRowView: View {
     let row: TimelineRow
+    var waiting: WaitingMark? = nil
+    var isExpanded = false
+    var toggle: () -> Void = {}
+    var done: () -> Void = {}
+    var skip: () -> Void = {}
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(Self.time(row.start))\u{2013}\(Self.time(row.end))")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(row.isCurrent ? .orange : .secondary)
-                .frame(width: 112, alignment: .leading)
-            Text(row.text)
-                .font(row.isCurrent ? .body.bold() : .body)
-                .foregroundStyle(row.isCurrent ? .orange : (row.isBreak ? .secondary : .primary))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Label(Self.name(row.status), systemImage: Self.symbol(row.status))
-                .labelStyle(.iconOnly)
-                .foregroundStyle(row.isCurrent ? .orange : Self.tint(row.status))
+        // A final status in the plan wins over a leftover "Marked" line (the feed has caught up).
+        let shownWaiting = row.canMark ? waiting : nil
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("\(Self.time(row.start))\u{2013}\(Self.time(row.end))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(row.isCurrent ? .orange : .secondary)
+                    .frame(width: 112, alignment: .leading)
+                Text(row.text)
+                    .font(row.isCurrent ? .body.bold() : .body)
+                    .foregroundStyle(row.isCurrent ? .orange : (row.isBreak ? .secondary : .primary))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Label(Self.name(row.status), systemImage: Self.symbol(row.status))
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(row.isCurrent ? .orange : Self.tint(row.status))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(Self.time(row.start)) to \(Self.time(row.end)), \(row.text), \(Self.name(row.status))\(row.isCurrent ? ", current" : "")")
+            .accessibilityHint(row.canMark && shownWaiting == nil ? "Double tap to show Done and Skip" : "")
+            .accessibilityAddTraits(row.canMark && shownWaiting == nil ? .isButton : [])
+            if let shownWaiting {
+                MarkedLabel(waiting: shownWaiting, end: row.end)
+            } else if row.canMark && isExpanded {
+                BlockActionButtons(done: done, skip: skip)
+            }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { if row.canMark && shownWaiting == nil { toggle() } }
         .listRowBackground(row.isCurrent ? Color.orange.opacity(0.15) : nil)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(Self.time(row.start)) to \(Self.time(row.end)), \(row.text), \(Self.name(row.status))\(row.isCurrent ? ", current" : "")")
     }
 
     private static func time(_ date: Date) -> String {

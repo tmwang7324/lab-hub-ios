@@ -7,8 +7,8 @@ import SwiftUI
 struct RootView: View {
     let state: ScreenState
     let refresh: () async -> Void
-    /// Done or Skipped on the current block. Failed opens the what-happened form instead.
-    var mark: (TapStatus) -> Void = { _ in }
+    /// Done on a block (the current card or a timeline row). Skip opens the what-happened form instead.
+    var mark: (String, TapStatus) -> Void = { _, _ in }
     var openWhatHappened: (String) -> Void = { _ in }
 
     var body: some View {
@@ -25,7 +25,7 @@ struct RootView: View {
                 }
                 Section("Today") {
                     if state.hasRefreshed {
-                        DayTimelineView(rows: state.timeline)
+                        DayTimelineView(rows: state.timeline, marked: state.marked, mark: mark, skip: openWhatHappened)
                     } else {
                         ProgressView("Loading")
                     }

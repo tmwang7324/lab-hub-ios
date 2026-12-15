@@ -1,6 +1,7 @@
-// Done, Failed and Skipped on the current work block, and the line that says a tap is still waiting to be
-// sent. Buttons show only inside a work block: never in a break, while waiting, or with nothing left.
-// Failed opens the what-happened form (the form sends the Failed event, #30).
+// Done and Skip on the current work block, and the line that says a tap is still waiting to be sent.
+// Buttons show only inside a work block: never in a break, while waiting, or with nothing left. Skip opens
+// the what-happened form (the form sends the Skipped event, #53). The timeline rows offer the same two
+// buttons for any block that can still be marked (`TimelineRowView`).
 
 import LabHubCore
 import SwiftUI
@@ -8,39 +9,67 @@ import SwiftUI
 struct BlockButtonsView: View {
     let moment: Moment
     /// Blocks with a tap waiting or tapped in this session, so a block can't be marked twice by accident.
-    let marked: [String: TapStatus]
+    let marked: [String: WaitingMark]
     /// Today's rows: a block the plan already shows as answered gets no buttons either (after a restart, say).
     let timeline: [TimelineRow]
-    let mark: (TapStatus) -> Void
+    let mark: (String, TapStatus) -> Void
     let openWhatHappened: (String) -> Void
 
     var body: some View {
         if case .inBlock(_, let blockID, _, _, _) = moment {
-            if let status = marked[blockID] {
-                Label("Marked \(Self.name(status))", systemImage: "checkmark.circle")
+            let row = timeline.first { $0.blockID == blockID }
+            if let row, !row.canMark {
+                // The plan's status is final and replaces any "Marked" line.
+                Label("The plan has this block as \(String(describing: row.status))", systemImage: "checkmark.circle")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            } else if let answered = timeline.first(where: { $0.blockID == blockID && $0.status != .planned }) {
-                Label("The plan has this block as \(String(describing: answered.status))", systemImage: "checkmark.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            } else if let waiting = marked[blockID] {
+                MarkedLabel(waiting: waiting, end: row?.end)
             } else {
-                HStack(spacing: 8) {
-                    Button("Done") { mark(.done) }.tint(.green)
-                    Button("Failed") { openWhatHappened(blockID) }.tint(.red)
-                    Button("Skipped") { mark(.skipped) }.tint(.gray)
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity)
+                BlockActionButtons(done: { mark(blockID, .done) }, skip: { openWhatHappened(blockID) })
             }
         }
     }
+}
 
-    private static func name(_ status: TapStatus) -> String {
-        switch status {
-        case .done: "Done"
-        case .failed: "Failed"
-        case .skipped: "Skipped"
+/// Done and Skip side by side. Skip opens the what-happened form; it marks nothing by itself.
+struct BlockActionButtons: View {
+    let done: () -> Void
+    let skip: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button("Done", action: done).tint(.green)
+            Button("Skip", action: skip).tint(.gray)
+        }
+        .buttonStyle(.bordered)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// "Marked done", "Marked done (late)" or "Marked skipped": a tap that is waiting for the feed to show it.
+/// The late test is the phone's copy of the vault's minute rule (`LateDone`) and only picks the words; the
+/// vault decides what is recorded. Without the block's end it says plain "Marked done".
+struct MarkedLabel: View {
+    let waiting: WaitingMark
+    let end: Date?
+
+    var body: some View {
+        Label(Self.text(waiting, end: end), systemImage: "checkmark.circle")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    static func text(_ waiting: WaitingMark, end: Date?) -> String {
+        switch waiting.status {
+        case .done:
+            if let end, let zone = TimeZone(identifier: "America/New_York"),
+               LateDone.isLateDone(tappedAt: waiting.tappedAt, end: end, timeZone: zone) {
+                return "Marked done (late)"
+            }
+            return "Marked done"
+        case .skipped: return "Marked skipped"
+        case .failed: return "Marked failed"  // only an older build's queued tap; nothing here creates it
         }
     }
 }
@@ -89,7 +118,7 @@ private let previewStart = Date(timeIntervalSince1970: 1_800_000_000)
 #Preview("Buttons in a work block") {
     List {
         BlockButtonsView(moment: .inBlock(text: "Write the report", blockID: "2026-11-20#1", start: previewStart, end: previewStart.addingTimeInterval(3000)),
-                         marked: [:], timeline: [], mark: { _ in }, openWhatHappened: { _ in })
+                         marked: [:], timeline: [], mark: { _, _ in }, openWhatHappened: { _ in })
         PendingTapsView(count: 2, problem: .tokenRejected, notice: nil)
     }
 }
@@ -97,9 +126,9 @@ private let previewStart = Date(timeIntervalSince1970: 1_800_000_000)
 #Preview("Marked, and no buttons in a break") {
     List {
         BlockButtonsView(moment: .inBlock(text: "Write the report", blockID: "2026-11-20#1", start: previewStart, end: previewStart.addingTimeInterval(3000)),
-                         marked: ["2026-11-20#1": .done], timeline: [], mark: { _ in }, openWhatHappened: { _ in })
+                         marked: ["2026-11-20#1": WaitingMark(status: .done, tappedAt: previewStart)], timeline: [], mark: { _, _ in }, openWhatHappened: { _ in })
         BlockButtonsView(moment: .inBreak(text: "Lunch", blockID: "2026-11-20#2", start: previewStart, end: previewStart.addingTimeInterval(3000)),
-                         marked: [:], timeline: [], mark: { _ in }, openWhatHappened: { _ in })
+                         marked: [:], timeline: [], mark: { _, _ in }, openWhatHappened: { _ in })
         PendingTapsView(count: 0, problem: nil, notice: "The vault did not accept a tap.")
     }
 }

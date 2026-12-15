@@ -1,4 +1,4 @@
-// The what-happened form (#30): a text field and Submit. Submitting marks the block Failed and sends the
+// The what-happened form (#30, #53): a text field and Submit. Submitting marks the block skipped and sends the
 // note with it; an empty note just marks it. Presented from the app's root while
 // `WhatHappenedRouter.shared.pending` is set. The text lives in this view until it is handed to the Event
 // queue (which keeps it until the vault has it). It is never logged.
@@ -9,7 +9,7 @@ import SwiftUI
 struct WhatHappenedView: View {
     @State private var text = ""
     let blockID: String
-    /// Marks the block Failed with the note (nil for an empty note).
+    /// Marks the block skipped with the note (nil for an empty note).
     let submit: (String, String?) -> Void
     let close: () -> Void
 
@@ -20,7 +20,7 @@ struct WhatHappenedView: View {
                     TextField("What happened?", text: $text, axis: .vertical)
                         .lineLimit(4...10)
                 } footer: {
-                    Text("Submitting marks this block Failed. Leave it empty to just mark it.")
+                    Text("Submitting marks this block skipped. Leave it empty to just mark it. Cancel marks nothing.")
                 }
             }
             .navigationTitle("What happened?")
@@ -47,7 +47,7 @@ struct WhatHappenedSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $router.pending) { request in
             WhatHappenedView(blockID: request.blockID, submit: { blockID, note in
-                AppModel.shared.mark(blockID: blockID, status: .failed, note: note,
+                AppModel.shared.mark(blockID: blockID, status: .skipped, note: note,
                                      expectedIdentity: request.expectedIdentity)
             }, close: { router.pending = nil })
         }

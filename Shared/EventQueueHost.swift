@@ -72,7 +72,7 @@ enum EventQueueHost {
         return result != .notSaved
     }
 
-    /// Recheck before opening a Failed note; submission validates the same snapshot again.
+    /// Recheck before opening a Skip note; submission validates the same snapshot again.
     static func canMark(blockID: String, expectedIdentity: BlockIdentity) async -> Bool {
         guard let _ = await cachedTap(blockID: blockID, expectedIdentity: expectedIdentity) else { return false }
         return true

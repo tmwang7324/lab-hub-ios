@@ -29,8 +29,8 @@ enum LiveActivityHost {
             guard let feed = cachedFeed() else { return nil }
             return BlockDismissal.resolve(blockID: content.blockID, feedData: feed.body)?.identity
         })
-    // No onDismissed: a swipe records no per-block dismissal (rolled back 2026-12-10). Only Done,
-    // Skipped and Failed dismiss a block, through the tap bridge below.
+    // No onDismissed: a swipe records no per-block dismissal (rolled back 2026-12-10). Only Done and
+    // Skip (after its note is submitted) and Done dismiss a block, through the tap bridge below.
 
     /// The planner for `Refresher(liveActivity:)`. It decides starts, updates and ends from each refresh.
     nonisolated static let planner = LiveActivityPlanner(controller: controller, swipeReportable: swipeReportable,
