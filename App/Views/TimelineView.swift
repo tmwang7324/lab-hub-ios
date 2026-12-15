@@ -11,6 +11,8 @@ struct DayTimelineView: View {
     var mark: (String, TapStatus) -> Void = { _, _ in }
     /// Opens the what-happened form for Skip.
     var skip: (String) -> Void = { _ in }
+    /// Opens the what-happened form for Done on a skipped block.
+    var doneAfterSkip: (String) -> Void = { _ in }
 
     /// The row whose Done and Skip are showing; one at a time.
     @State private var expanded: String?
@@ -24,13 +26,15 @@ struct DayTimelineView: View {
                 TimelineRowView(row: row, waiting: marked[row.blockID], isExpanded: expanded == row.blockID,
                                 toggle: { expanded = expanded == row.blockID ? nil : row.blockID },
                                 done: { expanded = nil; mark(row.blockID, .done) },
-                                skip: { expanded = nil; skip(row.blockID) })
+                                skip: { expanded = nil; skip(row.blockID) },
+                                doneAfterSkip: { expanded = nil; doneAfterSkip(row.blockID) })
             }
         }
     }
 }
 
-/// One block. A row that can be marked (`canMark`) is tappable and then shows Done and Skip; a tap
+/// One block. A row that can be marked (`canMark`) is tappable and then shows Done and Skip; a skipped row
+/// (`canMarkDoneAfterSkip`) is tappable and then shows Done alone, which opens the what-happened form; a tap
 /// waiting for the feed shows "Marked ..." in their place; any other row just shows its status.
 struct TimelineRowView: View {
     let row: TimelineRow
@@ -39,10 +43,13 @@ struct TimelineRowView: View {
     var toggle: () -> Void = {}
     var done: () -> Void = {}
     var skip: () -> Void = {}
+    var doneAfterSkip: () -> Void = {}
 
     var body: some View {
-        // A final status in the plan wins over a leftover "Marked" line (the feed has caught up).
-        let shownWaiting = row.canMark ? waiting : nil
+        // A final status in the plan wins over a leftover "Marked" line (the feed has caught up). On a skipped
+        // row, only a Done still waiting is shown: the Skip itself is already in the plan.
+        let shownWaiting = row.canMark ? waiting : (row.canMarkDoneAfterSkip && waiting?.status == .done ? waiting : nil)
+        let tappable = (row.canMark || row.canMarkDoneAfterSkip) && shownWaiting == nil
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(Self.time(row.start))\u{2013}\(Self.time(row.end))")
@@ -59,16 +66,21 @@ struct TimelineRowView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(Self.time(row.start)) to \(Self.time(row.end)), \(row.text), \(Self.name(row.status))\(row.isCurrent ? ", current" : "")")
-            .accessibilityHint(row.canMark && shownWaiting == nil ? "Double tap to show Done and Skip" : "")
-            .accessibilityAddTraits(row.canMark && shownWaiting == nil ? .isButton : [])
+            .accessibilityHint(tappable ? (row.canMark ? "Double tap to show Done and Skip" : "Double tap to show Done") : "")
+            .accessibilityAddTraits(tappable ? .isButton : [])
             if let shownWaiting {
                 MarkedLabel(waiting: shownWaiting, end: row.end)
             } else if row.canMark && isExpanded {
                 BlockActionButtons(done: done, skip: skip)
+            } else if row.canMarkDoneAfterSkip && isExpanded {
+                Button("Done", action: doneAfterSkip)
+                    .tint(.green)
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if row.canMark && shownWaiting == nil { toggle() } }
+        .onTapGesture { if tappable { toggle() } }
         .listRowBackground(row.isCurrent ? Color.orange.opacity(0.15) : nil)
     }
 

@@ -16,7 +16,8 @@ struct LabHubApp: App {
         WindowGroup {
             RootView(state: model.state, refresh: {
                 await model.refresh(.pullToRefresh)
-            }, mark: { model.mark($1, blockID: $0) }, openWhatHappened: { WhatHappenedRouter.shared.show(blockID: $0) })
+            }, mark: { model.mark($1, blockID: $0) }, openWhatHappened: { WhatHappenedRouter.shared.show(blockID: $0) },
+                    doneAfterSkip: { WhatHappenedRouter.shared.show(blockID: $0, status: .done) })
             .whatHappenedSheet()
             .task { await model.start() }
             .task(id: scenePhase == .active) {

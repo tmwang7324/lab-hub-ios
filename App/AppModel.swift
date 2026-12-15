@@ -54,16 +54,19 @@ final class AppModel {
     /// background time (the phone is usually locked right after a tap); the buttons give way to a "Marked"
     /// line at once. The what-happened form calls this for Skip, with the note. The block is looked up in
     /// `state.timeline` (not the Moment, so a past or future block works); a row that can't be marked
-    /// (a break, or already done, skipped or failed) is ignored. `failed` is never created here: the vault
+    /// (a break, or already done or failed) is ignored; a skipped row takes only Done, sent by the form (ADR 0009). `failed` is never created here: the vault
     /// decides it from a late Done (ADR 0008).
     func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now,
               expectedIdentity: BlockIdentity? = nil) {
-        if let row = state.timeline.first(where: { $0.blockID == blockID }), !row.canMark {
+        let row = state.timeline.first(where: { $0.blockID == blockID })
+        // Done on a block the plan shows skipped: you finished it after all (the form sends it, with a note).
+        let doneAfterSkip = status == .done && row?.canMarkDoneAfterSkip == true
+        if let row, !row.canMark, !doneAfterSkip {
             // Same rule as below: a typed note must never vanish silently.
             if note != nil { state.notice = "This block is already answered in the plan, so your note was not sent." }
             return
         }
-        if let existing = state.marked[blockID] {
+        if let existing = state.marked[blockID], !(doneAfterSkip && existing.status == .skipped) {
             // First tap wins. A note typed into the form for a block that already has a tap would vanish
             // silently, so say so.
             if note != nil { state.notice = "This block is already marked \(existing.status.rawValue), so your note was not sent." }
@@ -79,6 +82,11 @@ final class AppModel {
             if result == nil {
                 state.marked[blockID] = nil  // nothing was queued, so offer the buttons again
                 state.notice = "Can't mark this block yet: today's plan isn't loaded. Pull down to refresh."
+            }
+            if result == .duplicate, doneAfterSkip {
+                // The Skip is still waiting in the queue, so this Done was not queued. Offer Done again.
+                state.marked[blockID] = nil
+                state.notice = "Your Skip on this block is still being sent, so the Done was not. Try again once it shows as skipped."
             }
             if result == .notSaved {
                 state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
