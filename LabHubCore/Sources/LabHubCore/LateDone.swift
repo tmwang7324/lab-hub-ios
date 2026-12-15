@@ -7,7 +7,8 @@ public enum LateDone {
     /// A Done is late when the tap's minute, in the plan's time zone, is after the block's end minute.
     /// A 9:00 end: 9:00:59 is on time, 9:01:00 is late. Seconds never count.
     public static func isLateDone(tappedAt: Date, end: Date, timeZone: TimeZone) -> Bool {
-        minute(of: tappedAt, in: timeZone) > minute(of: end, in: timeZone)
+        // `[Int]` isn't `Comparable`, so compare the keys lexicographically: end before tap means late.
+        minute(of: end, in: timeZone).lexicographicallyPrecedes(minute(of: tappedAt, in: timeZone))
     }
 
     /// The wall-clock minute as a sortable (year, month, day, hour, minute) key.
