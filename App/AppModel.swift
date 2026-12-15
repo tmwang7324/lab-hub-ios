@@ -58,7 +58,11 @@ final class AppModel {
     /// decides it from a late Done (ADR 0008).
     func mark(blockID: String, status: TapStatus, note: String?, at instant: Date = .now,
               expectedIdentity: BlockIdentity? = nil) {
-        if let row = state.timeline.first(where: { $0.blockID == blockID }), !row.canMark { return }
+        if let row = state.timeline.first(where: { $0.blockID == blockID }), !row.canMark {
+            // Same rule as below: a typed note must never vanish silently.
+            if note != nil { state.notice = "This block is already answered in the plan, so your note was not sent." }
+            return
+        }
         if let existing = state.marked[blockID] {
             // First tap wins. A note typed into the form for a block that already has a tap would vanish
             // silently, so say so.
@@ -119,7 +123,7 @@ final class AppModel {
             let queue = EventQueueHost.shared
             for await count in await queue.pendingCounts() {
                 state.pendingEvents = count
-                for (blockID, mark) in await queue.waitingMarks { state.marked[blockID] = mark }
+                for (blockID, waiting) in await queue.waitingMarks { state.marked[blockID] = waiting }
                 if count > 0, await queue.saveFailed {
                     state.notice = "A tap could not be saved on this phone. It is being sent, but it can be lost if the app closes first."
                 }

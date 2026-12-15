@@ -1,6 +1,6 @@
 // The Live Activity's buttons: Done and Skip (spec #50, #53; Failed is gone, ADR 0008). This file is
-// compiled into the app and the widget extension: the extension draws `Button(intent:)`, and the system runs `perform()` in the app process
-// because these are `LiveActivityIntent`s.
+// compiled into the app and the widget extension: the extension draws `Button(intent:)`, and the system
+// runs `perform()` in the app process because these are `LiveActivityIntent`s.
 //
 // Done queues a Block event for the block and tries to send it for a few seconds (the tap is saved first, so
 // it survives the process ending). Skip opens the app to the what-happened form, which sends the Skipped
