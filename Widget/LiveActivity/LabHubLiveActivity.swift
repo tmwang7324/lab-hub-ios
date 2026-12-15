@@ -2,7 +2,7 @@
 // Keep the type name `LabHubLiveActivity`, which the widget bundle lists.
 //
 // The content state holds a block id and times only. The text is looked up in the App Group cache and
-// shaped by `LiveActivityPresentation`. Done, Failed and What happened? show for a work block only
+// shaped by `LiveActivityPresentation`. Done and Skip show for a work block only
 // (`LiveActivityPlan.showsButtons`), including after it ends, until the next block's content replaces it.
 // The lock screen view stays under 160 points tall.
 
@@ -122,7 +122,7 @@ struct LiveActivityLockScreenView: View {
 
 // MARK: - Buttons
 
-/// Done and Skipped run in the app and queue the tap; Failed opens the app to the what-happened form.
+/// Done runs in the background and queues the tap; Skip opens the app to the what-happened form (ADR 0008).
 struct LiveActivityButtons: View {
     let blockID: String
     let expectedIdentity: BlockIdentity?
@@ -130,8 +130,7 @@ struct LiveActivityButtons: View {
     var body: some View {
         HStack(spacing: 8) {
             Button(intent: DoneIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Done") }
-            Button(intent: FailedIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Failed") }
-            Button(intent: SkippedIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Skipped") }
+            Button(intent: SkippedIntent(blockID: blockID, expectedIdentity: expectedIdentity)) { pill("Skip") }
         }
         .buttonStyle(.plain)
     }

@@ -67,10 +67,6 @@ struct SkippedIntent: LiveActivityIntent {
     }
 }
 
-/// Kept only so `Widget/LiveActivity/LabHubLiveActivity.swift` still compiles until it drops its Failed
-/// button (#53). It now opens the Skip form; nothing creates `failed`. Delete with that button.
-typealias FailedIntent = SkippedIntent
-
 /// An intent carries only the rendered digest/count, never the task or note. Older buttons with no
 /// captured identity cannot establish which task was shown and therefore do not mark a replacement.
 private func renderedIdentity(blockID: String, digest: String, count: Int?) -> BlockIdentity? {
