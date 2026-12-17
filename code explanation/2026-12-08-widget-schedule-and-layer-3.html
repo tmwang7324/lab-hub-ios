@@ -20,7 +20,7 @@ input[type=range]{width:100%}#entries{font-size:13px;padding-left:20px}#entries 
 </style></head><body>
 <h1>How the lock screen widget changes on time without fetching</h1>
 <p class="tag">Range 6bde5c0..f5b939f, plus uncommitted edits to AppModel.swift and MomentTimelineProvider.swift</p>
-<ol><li><a href="#bg">Background</a></li><li><a href="#map">The whole app: modules, types and flow</a></li><li><a href="#in">Intuition</a></li><li><a href="#demo">Live demo</a></li><li><a href="#walk">Code walkthrough</a></li><li><a href="#rest">The rest of Layer 3</a></li><li><a href="#quiz">Quiz</a></li><li><a href="#review">Code review</a></li></ol>
+<ol><li><a href="#bg">Background</a></li><li><a href="#map">The whole app: modules, types and flow</a></li><li><a href="#layers">How it fits together now: hierarchy, three flows, a block's life</a></li><li><a href="#in">Intuition</a></li><li><a href="#demo">Live demo</a></li><li><a href="#walk">Code walkthrough</a></li><li><a href="#rest">The rest of Layer 3</a></li><li><a href="#quiz">Quiz</a></li><li><a href="#review">Code review</a></li></ol>
 
 <h2 id="bg">Background</h2>
 <p>Lab Hub shows your daily plan on the lock screen. The vault turns plan tables into <code>feed.json</code>; the phone downloads it and caches it in a folder that the app and the widget share (the <i>App Group</i>).</p>
@@ -99,6 +99,109 @@ input[type=range]{width:100%}#entries{font-size:13px;padding-left:20px}#entries 
 <li><span class="who">Widget extension</span><code>LabHubLiveActivity</code> draws it, looking up the block's text in the shared cache, so plan text never travels in a push.</li>
 </ol>
 <div class="key"><b>Two loops.</b> Steps 1–6 bring the plan down to the phone. Steps 7–9 send tokens up so GitHub can keep the Live Activity moving. The widget is only fed by the first loop.</div>
+<h2 id="layers">How it fits together now: hierarchy, three flows, a block's life</h2>
+<p class="tag">Added 2026-12-14, from the code at 726195f. Newer than the range above: it includes the buttons (#29, #30), tap checks (#42) and dismissals (ADR 0006).</p>
+<style>
+.nest{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:var(--box)}
+.nest .nest{background:var(--bg)}.nest>b{display:block}.nest small{color:var(--dim)}
+.kind{font-size:11px;border-radius:99px;padding:0 7px;margin-left:4px;border:1px solid var(--line);color:var(--dim)}
+.proto{border-style:dashed}
+.states{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.states div{border:2px solid var(--accent);border-radius:12px;padding:6px 10px;font-size:14px;background:var(--box)}
+.states div.end{border-color:var(--no)}.states div.hold{border-color:var(--ok)}
+</style>
+
+<h3>1. Hierarchy: who holds whom</h3>
+<p>Three caseless <code>enum</code>s act as <b>namespaces</b>: they hold the app's single shared instances as <code>static let</code>s, and wire them together. They are not layers themselves. Dashed boxes are protocol slots; the arrow names what really sits there at runtime.</p>
+
+<div class="nest"><b>AppModel <span class="kind">class · @MainActor @Observable</span></b><small><a href="../App/AppModel.swift">App/AppModel.swift:12</a>, one instance: <code>AppModel.shared</code> (:14)</small>
+ <div class="nest"><b>state: ScreenState <span class="kind">struct</span></b><small>moment, timeline, marked, notice, pendingEvents… what the home screen draws</small></div>
+ <div class="nest"><b>refresher: Refresher <span class="kind">struct · LabHubCore</span></b><small>created at :38; AppModel <i>owns</i> it, it does not implement it</small>
+  <div class="nest proto"><b>transport: any FeedTransport</b><small>→ URLSessionFeedTransport (GitHub)</small></div>
+  <div class="nest proto"><b>store: any FeedStore</b><small>→ AppGroupFeedCache (the shared cache file)</small></div>
+  <div class="nest"><b>liveActivity: LiveActivityPlanner?</b><small>→ <code>LiveActivityHost.planner</code> (:40). The widget's own Refresher passes <code>nil</code>.</small></div>
+ </div>
+</div>
+
+<div class="nest"><b>LiveActivityHost <span class="kind">enum · namespace</span></b><small><a href="../App/LiveActivity/LiveActivityHost.swift">App/LiveActivity/LiveActivityHost.swift:18-37</a></small>
+ <div class="nest"><b>dismissalStore: AppGroupDismissalStore <span class="kind">struct : DismissalStore</span></b><small>:24, the saved list of dismissed blocks</small></div>
+ <div class="nest"><b>planner: LiveActivityPlanner <span class="kind">actor · LabHubCore</span></b><small>:36, decides start / update / end after each refresh and on a tap</small>
+  <div class="nest proto"><b>controller: any LiveActivityController</b><small>→ the same <code>ActivityKitController</code> below</small></div>
+  <div class="nest proto"><b>dismissals: any DismissalStore</b><small>→ <code>dismissalStore</code> above</small></div>
+  <div class="nest"><b>uses rules from</b><small><code>LiveActivityPlan</code> (enum, pure functions: contentState, decide, mayStart), <code>WorkBlockHold</code>, <code>BlockDismissal</code></small></div>
+ </div>
+ <div class="nest"><b>controller: ActivityKitController <span class="kind">actor : LiveActivityController</span></b><small>:26, <a href="../App/LiveActivity/ActivityKitController.swift">ActivityKitController.swift:30</a>. The only code that talks to iOS (ActivityKit). Streams tokens and the phone state out.</small></div>
+</div>
+
+<div class="nest"><b>EventQueueHost <span class="kind">enum · namespace · Shared/</span></b><small><a href="../Shared/EventQueueHost.swift">Shared/EventQueueHost.swift:10-33</a></small>
+ <div class="nest"><b>shared: EventQueue <span class="kind">actor · LabHubCore</span></b><small>:27, the one queue of taps</small>
+  <div class="nest proto"><b>store: any BlockEventStore</b><small>→ AppGroupEventStore (taps saved to disk)</small></div>
+  <div class="nest proto"><b>sender: any BlockEventSender</b><small>→ GitHubDispatchSender (runs the vault's log-block workflow)</small></div>
+  <div class="nest"><b>onPersisted</b><small>→ <code>dismissalBridge.apply</code> (:32)</small></div>
+ </div>
+ <div class="nest"><b>dismissalBridge: TapDismissalBridge <span class="kind">actor</span></b><small>:11, a ledger file that guarantees each saved tap dismisses its block once. Its handler is installed by <code>LiveActivityHost.start()</code> (LiveActivityHost.swift:50) and calls <code>planner.dismiss</code>.</small></div>
+</div>
+
+<div class="key"><b>The chain you asked about:</b> LiveActivityHost <i>creates</i> both and hands one to the other. Then <b>LiveActivityPlanner → (protocol LiveActivityController) → ActivityKitController</b>. The planner is on top; the controller underneath. <code>LiveActivityPlan</code> is a set of rules both use (the controller only for <code>conservativeStart</code>, ActivityKitController.swift:190). The protocol is why the planner can live in LabHubCore and be tested with a fake controller.</div>
+
+<h3>2. The data types behind taps and dismissals</h3>
+<table><tr><th>Type</th><th>Kind</th><th>Holds</th><th>Where</th></tr>
+<tr><td>TapStatus</td><td>enum</td><td>done, failed, skipped</td><td>Contracts.swift:185</td></tr>
+<tr><td>BlockEvent</td><td>struct</td><td>eventID, blockID, taskText, status, tappedAt, note, originalTaskCount. Sent to the vault; text never logged</td><td>Contracts.swift:188</td></tr>
+<tr><td>BlockIdentity</td><td>struct</td><td>planDate, taskDigest (SHA-256 of the task), row, originalTaskCount. Names a block without its text</td><td>Contracts.swift:257</td></tr>
+<tr><td>ResolvedBlock</td><td>struct</td><td>identity + sameTaskCount (how many blocks that day have the same task)</td><td>BlockDismissal.swift:8</td></tr>
+<tr><td>QueuedBlockDismissal</td><td>struct</td><td>eventID + identity: one tap waiting to dismiss its block</td><td>EventQueue.swift:344</td></tr>
+<tr><td>EnqueueResult</td><td>enum</td><td>saved, duplicate, notSaved</td><td>EventQueue.swift:30</td></tr>
+<tr><td>LiveActivityStatus</td><td>enum</td><td>none, active(content), dismissed (swiped)</td><td>Contracts.swift:151</td></tr>
+<tr><td>LiveActivityPlan.Step</td><td>enum</td><td>start, update, end, none, suppressed</td><td>LiveActivityPlan.swift:93</td></tr>
+<tr><td>LiveActivityPhoneState</td><td>struct</td><td>activity, startedAt, swipeReportable, <b>dismissedBlock</b> (sent to the vault)</td><td>LiveActivityPlan.swift:202</td></tr>
+<tr><td>TimelineRow</td><td>struct</td><td>blockID, start, end, text, status, isBreak, isCurrent</td><td>Timeline.swift:7</td></tr></table>
+<p>All of these are value types (copied). The shared, stateful pieces are the four actors above and <code>AppModel</code>.</p>
+
+<h3>3. Flow A: a new feed reaches the Live Activity</h3>
+<ol class="steps">
+<li><span class="who">Entry</span><code>AppDelegate.application(_:didReceiveRemoteNotification:)</code> → <code>FeedChangedPush.trigger</code> → <code>AppModel.shared.refresh(.feedChangedPush)</code> (<a href="../App/Push/AppDelegate.swift">AppDelegate.swift:44-51</a>). Launch, foreground, pull to refresh and the minute tick enter the same function (<a href="../App/LabHubApp.swift">LabHubApp.swift:17-47</a>).</li>
+<li><span class="who">AppModel.refresh</span><code>LiveActivityHost.prepare()</code> first (<a href="../App/AppModel.swift">AppModel.swift:138</a>): replays any saved tap's dismissal, so a block tapped just before the app was killed can't restart. Then reserves a publication revision (:139).</li>
+<li><span class="who">Refresher.refresh</span>Load the cache → <code>transport.fetch(etag:)</code> → on a readable 200, <code>store.save</code>; a 304 or failure keeps the old feed → <code>Moment</code> (<a href="../LabHubCore/Sources/LabHubCore/Refresher.swift">Refresher.swift:137-187</a>).</li>
+<li><span class="who">LiveActivityPlanner.plan</span>Re-read dismissals → <code>controller.status()</code> → content for the Moment, or the held work block (<code>WorkBlockHold</code>) → is that block dismissed or swiped? → <code>LiveActivityPlan.decide</code> → a <code>Step</code> → <code>controller.start / update / end</code> (<a href="../LabHubCore/Sources/LabHubCore/LiveActivityPlan.swift">LiveActivityPlan.swift:370-523</a>). Returns a <code>LiveActivityOutcome</code> inside the <code>RefreshOutcome</code>.</li>
+<li><span class="who">AppModel</span>Updates the screen (AppModel.swift:147-151), reloads the widget after a fetch (:154-157), starts sending waiting taps (:160).</li>
+<li><span class="who">LiveActivityHost.didRefresh</span>Takes the planner's phone state, swaps in the controller's saved start date, and <code>controller.publish</code>es it (LiveActivityHost.swift:65-86) → <code>phoneStates</code> stream → <code>PushTokenCenter.phoneState</code> (AppDelegate.swift:31) → the vault's <code>LA_PHONE_STATE</code> variable.</li>
+</ol>
+<div class="note"><b>A push can update or end, never start.</b> <code>mayStart</code> allows a start only when the app is on screen (launch, foreground, pull, clock tick), not for a feed push or the widget (LiveActivityPlan.swift:81-86). Between app refreshes, the vault's 20-minute tick pushes content straight to the Live Activity.</div>
+
+<h3>4. Flow B: the timeline on the home screen</h3>
+<div class="flow"><div>refresh(trigger)<br><small>AppModel.swift:134</small></div><span>→</span><div>timelineRows(at:)<br><small>:166-169, reads the cache</small></div><span>→</span><div>DayTimeline.rows<br><small>Timeline.swift:44</small></div><span>→</span><div>[TimelineRow]</div><span>→</span><div>state.timeline<br><small>:151</small></div><span>→</span><div>DayTimelineView<br><small>RootView.swift:28</small></div></div>
+<p><code>DayTimeline.rows</code> decodes the feed, resolves the Moment, picks today's plan (the one holding the current block, else today's date in New York, else the one holding the next block), and marks the current work block <code>isCurrent</code>. It always reads the <b>cache</b>, so it works offline, and the minute tick (LabHubApp.swift:42-48) re-runs it with no fetch.</p>
+<p>The timeline and the Moment card are assigned together, after the ticket check (AppModel.swift:144-151), so a slow older refresh can't show one refresh's card next to another's timeline. The buttons read the timeline too: if the plan already has a status for the current block, they become a "The plan has this block as…" line (<a href="../App/Views/BlockButtonsView.swift">BlockButtonsView.swift:23</a>).</p>
+
+<h3>5. Flow C: each button press</h3>
+<table><tr><th>Button</th><th>Path to the queue</th></tr>
+<tr><td>App: Done, Skipped</td><td><code>BlockButtonsView</code> (:29, :31) → <code>model.mark</code> (LabHubApp.swift:19) → <code>AppModel.mark(_:)</code> → <code>mark(blockID:status:note:)</code>: first tap wins, shows "Marked" at once (AppModel.swift:49-66) → background task → <code>EventQueueHost.mark</code> → <code>EventQueue.markBlock</code> (enqueue, then drain).</td></tr>
+<tr><td>App: Failed</td><td><code>openWhatHappened</code> (BlockButtonsView.swift:30) → <code>WhatHappenedRouter.shared.show</code> → the sheet → on submit <code>AppModel.mark(status: .failed, note:)</code> (<a href="../App/LiveActivity/WhatHappenedView.swift">WhatHappenedView.swift:48-51</a>) → same as above.</td></tr>
+<tr><td>Live Activity: Done, Skipped</td><td><code>Button(intent: DoneIntent…)</code> (<a href="../Widget/LiveActivity/LabHubLiveActivity.swift">LabHubLiveActivity.swift:132, 134</a>) → iOS runs <code>perform()</code> <b>in the app process</b> → <code>renderedIdentity</code> checks the digest the button was drawn with (<a href="../Shared/Intents/LiveActivityIntents.swift">LiveActivityIntents.swift:31-35, 97-104</a>) → <code>EventQueueHost.markFromIntent</code>: save first, then send for up to 25 s (EventQueueHost.swift:51-73).</td></tr>
+<tr><td>Live Activity: Failed</td><td><code>FailedIntent</code> opens the app (<code>.foreground(.immediate)</code>) → <code>canMark</code> → <code>WhatHappenedRouter.show</code> with the identity (LiveActivityIntents.swift:85-92) → the sheet → same as the app's Failed.</td></tr></table>
+
+<p>Every path meets in <code>EventQueue.enqueue</code> (<a href="../LabHubCore/Sources/LabHubCore/EventQueue.swift">EventQueue.swift:135-159</a>), which splits in two:</p>
+<div class="flow"><div><b>To the vault</b><br>drain → GitHubDispatchSender.send<br><small>EventQueue.swift:164-205</small></div><div><b>To the Live Activity</b><br>onPersisted → TapDismissalBridge.apply<br><small>EventQueue.swift:381-395</small></div></div>
+<div class="flow"><div>bridge handler<br>persistQueuedDismissal<br><small>LiveActivityHost.swift:95-105</small></div><span>→</span><div>planner.dismiss(identity:)<br><small>LiveActivityPlan.swift:336-360</small></div><span>→</span><div>dismissals.record<br><small>saved to disk</small></div><span>→</span><div>controller.end()<br><small>if that block is showing</small></div><span>→</span><div>reconcile + publish<br><small>LiveActivityHost.swift:110-126</small></div></div>
+<div class="note"><b>Swift:</b> <code>Button(intent:)</code> is drawn by the widget extension, but a <code>LiveActivityIntent</code>'s <code>perform()</code> runs in the app's process, which is why it can reach <code>EventQueueHost</code> and the planner. The local dismissal doesn't wait for GitHub: it happens as soon as the tap is saved.</div>
+
+<h3>6. State machine: one block's life in the Live Activity</h3>
+<div class="states"><div>Not running</div><div>Showing the block</div><div class="hold">Held after its end</div><div>Waiting for the next</div><div class="end">Dismissed by a tap</div><div class="end">Swiped away</div></div>
+<table><tr><th>From</th><th>Event</th><th>To</th><th>What it writes</th></tr>
+<tr><td>Not running</td><td>A refresh while the app is on screen, and the block isn't dismissed</td><td>Showing</td><td><code>controller.start</code>; start date saved (LiveActivityPlan.swift:477-492)</td></tr>
+<tr><td>Not running</td><td>A feed push or widget refresh</td><td>Not running</td><td>nothing: <code>mayStart</code> is false (:81-86)</td></tr>
+<tr><td>Showing</td><td>The block's end time passes</td><td>Showing (looks ended)</td><td>nothing: iOS redraws on its own, the stale date is the block's end (ActivityKitController.swift:296-298)</td></tr>
+<tr><td>Showing (work)</td><td>Next refresh after the end, block unanswered, no new block yet</td><td>Held</td><td><code>WorkBlockHold</code> keeps its content and buttons (WorkBlockHold.swift:14-22)</td></tr>
+<tr><td>Showing (break or answered)</td><td>Next refresh in a gap</td><td>Waiting</td><td><code>update</code> to the next block, phase <code>waiting</code></td></tr>
+<tr><td>Held or Waiting</td><td>The next block starts</td><td>Showing the new block</td><td><code>update</code> (decide, :112-116)</td></tr>
+<tr><td>Held</td><td>The vault's feed gets a status for it</td><td>Waiting or next</td><td>the hold returns nil (WorkBlockHold.swift:17-19)</td></tr>
+<tr><td>Showing or Held</td><td>Done, Skipped, or Failed submitted (tap saved)</td><td>Dismissed</td><td><code>dismissals.record</code>; <code>controller.end()</code> (:336-360)</td></tr>
+<tr><td>Dismissed</td><td>Any later refresh for that block</td><td>Dismissed</td><td><code>.suppressed</code>, or <code>.end</code> if running; phone state <code>dismissed</code> + the block's identity (:453-473, 515-522)</td></tr>
+<tr><td>Swiped</td><td>The user swipes it off the lock screen</td><td>Swiped</td><td>memory only: <code>swipedBlockID</code> (:394-396); nothing saved</td></tr>
+<tr><td>Swiped</td><td>App launch or foreground</td><td>Not running (may start again)</td><td>clears <code>swipedBlockID</code> (:375-378, <code>clearsSwipe</code> :89-91)</td></tr>
+<tr><td>Any</td><td>Nothing left today</td><td>Not running</td><td><code>controller.end()</code> (decide, :104-106)</td></tr></table>
+<div class="key"><b>When things happen.</b> The <b>clock</b> moves the picture on its own (stale date, no code runs). A <b>refresh</b> (launch, foreground, pull, the minute tick while open, a feed push) is the only time the app re-decides. A <b>tap</b> dismisses immediately, without waiting for GitHub. A <b>dismissal</b> is permanent for that block; a <b>swipe</b> lasts only until you next open the app.</div>
+
 <h2 id="in">Intuition</h2>
 <p>The plan already says when everything happens. So the widget answers <b>every future moment in one go</b>. What you see can only change at a handful of instants: a block starts, a block ends, or the feed gets too old (26 hours).</p>
 <p>Toy plan, feed built at 5:00 PM, schedule built at 5:00 PM:</p>
@@ -231,11 +334,12 @@ input[type=range]{width:100%}#entries{font-size:13px;padding-left:20px}#entries 
  118      saveStartDate(LiveActivityPlan.conservativeStart(firstSeen: Date(), blockStart: blockStart), for: id)
  119      log.info(.activity, &quot;no recorded start for a running activity: recorded the earlier of now and its block start&quot;)
  120  }</code></pre>
-<p>Done and Failed only write a log line for now:</p>
-<div class="src"><a href="../Shared/Intents/LiveActivityIntents.swift">Shared/Intents/LiveActivityIntents.swift:21-24</a></div><pre><code>  21  func perform() async throws -&gt; some IntentResult {
-  22      LabHubLog.shared.info(.activity, &quot;button Done pressed for \(blockID)&quot;)
-  23      return .result()
-  24  }</code></pre>
+<p>Done and Failed only wrote a log line on Dec 8. Since Dec 9 (#29, #30, #42), Done and Skipped queue a Block event and dismiss the block, and Failed opens the what-happened form. See <a href="#layers">Flow C</a>.</p>
+<div class="src"><a href="../Shared/Intents/LiveActivityIntents.swift">Shared/Intents/LiveActivityIntents.swift:31-35</a></div><pre><code>  31      func perform() async throws -&gt; some IntentResult {
+  32          guard let expected = renderedIdentity(blockID: blockID, digest: taskDigest, count: originalTaskCount) else { return .result() }
+  33          await EventQueueHost.markFromIntent(blockID: blockID, status: .done, expectedIdentity: expected)
+  34          return .result()
+  35      }</code></pre>
 <p><b>Not covered here:</b> the SwiftUI view layouts, the ActivityKit token watchers, the “What happened?” sheet, the Keychain and network code.</p>
 <h2 id="quiz">Quiz</h2><div class="q"><p><b>1.</b> The phone is in airplane mode. A schedule was built at 5:00 PM and a block starts at 9:00 PM. What does the widget show at 9:00?</p><button onclick="answer(this,false)">The old block, until it can fetch</button><button onclick="answer(this,true)">The 9:00 block</button><button onclick="answer(this,false)">Can't refresh</button><div class="note" hidden>The 9:00 start was already an entry in the schedule, with its Moment worked out in advance. No network is needed.</div></div><div class="q"><p><b>2.</b> You add a block to the plan after the schedule was built, and no push arrives. When can the widget show it?</p><button onclick="answer(this,false)">At the block's start time</button><button onclick="answer(this,true)">Only after the widget gets a new schedule: iOS asks, or the app tells it to reload</button><button onclick="answer(this,false)">Never until the app is reinstalled</button><div class="note" hidden>The schedule is a snapshot of the feed at build time. A block that didn't exist then has no entry.</div></div><div class="q"><p><b>3.</b> In Swift, <code>guard let feedData else { return … }</code> does what when <code>feedData</code> is nil?</p><button onclick="answer(this,false)">Crashes</button><button onclick="answer(this,true)">Runs the else branch, which must leave the function</button><button onclick="answer(this,false)">Continues with an empty Data</button><div class="note" hidden><code>guard</code> is an early return the compiler enforces. After it, <code>feedData</code> is a non-optional.</div></div><div class="q"><p><b>4.</b> <code>var instants: Set&lt;Date&gt;</code>. One block ends at 6:30 and the next starts at 6:30. How many entries at 6:30?</p><button onclick="answer(this,true)">One</button><button onclick="answer(this,false)">Two</button><button onclick="answer(this,false)">None</button><div class="note" hidden>A Set keeps each value once, as in Python or TypeScript. The one entry's Moment is the new block.</div></div><div class="q"><p><b>5.</b> <code>PushTokenRegistrar</code> is an <code>actor</code>. Why can S10's race still happen?</p><button onclick="answer(this,false)">Actors don't protect their properties</button><button onclick="answer(this,true)">Another call can run while one is suspended at an <code>await</code></button><button onclick="answer(this,false)">Actors run every call on a new thread at once</button><div class="note" hidden>An actor prevents simultaneous access, not interleaving across awaits.</div></div><h2 id="review">Code review</h2><p>Two separate reviews of <code>6bde5c0...55589bb</code>. Line numbers in the reports are from that commit.</p><h3>Standards</h3><p><b>10 findings: S1 fixed, S2–S10 deferred for your review by hand.</b> The suggestions below are mine, not the reviewer's.</p><table><tr><th>Finding</th><th>Suggestion</th></tr><tr><td><a href="#S2">S2</a> A Release build would register the wrong push server</td><td>Leave until you want TestFlight; fix then. Running with ⌘R (Debug) is correct today.</td></tr><tr><td><a href="#S3">S3</a> Copied tokens go to every device you own</td><td>Fix with an expiry; decide about local-only, since it breaks pasting on the Mac.</td></tr><tr><td><a href="#S4">S4</a> The clock formatter exists twice</td><td>Fix. A few lines, no behaviour change.</td></tr><tr><td><a href="#S5">S5</a> The Live Activity reads the cache silently, with a copied format</td><td>Fix. This is the one most likely to waste your time during the phone checks.</td></tr><tr><td><a href="#S6">S6</a> Header comments describe the code before it was wired</td><td>Fix. Misleading comments cost you when reviewing by hand.</td></tr><tr><td><a href="#S7">S7</a> Saved start times are never cleaned up</td><td>Fix if convenient: prune on launch. Harmless today.</td></tr><tr><td><a href="#S8">S8</a> The footer retypes the <code>gh</code> command</td><td>Fix or leave; cosmetic.</td></tr><tr><td><a href="#S9">S9</a> The same messages are worded differently in different places</td><td>Your call: it's a wording decision, not a bug.</td></tr><tr><td><a href="#S10">S10</a> Two writes of one variable can overlap; test fakes are in an unusual place</td><td>Fix part (a): small and a real race. Part (b), moving the fakes, is tidiness.</td></tr></table><p><b>S1</b> <span class="tag">fixed in 6fc838f</span> There were two sources for an activity's start time; now the saved one wins.</p><h4 id="S2">S2. A Release build would register the wrong push server <span class="tag">deferred</span></h4><p>Apple has two push servers, sandbox and production. The app picks the name with a compile-time flag, but the signing file (<code>project.yml:57</code>) always says <code>development</code>, which means sandbox. Run a Release build from Xcode and the vault would push to production with a sandbox token, so nothing arrives. <code>#if DEBUG</code> is like a build-time <code>process.env.NODE_ENV</code> check: the other branch isn't even compiled.</p><div class="src"><a href="../App/Push/PushTokenCenter.swift">App/Push/PushTokenCenter.swift:46-53</a></div><pre><code>  46  /// A debug build runs against Apple&#x27;s sandbox APNs; a distribution build against production.
   47  static var environment: PushEnvironment {

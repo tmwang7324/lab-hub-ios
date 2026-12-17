@@ -71,6 +71,12 @@ final class AppModel {
         }
         state.notice = nil
         state.marked[blockID] = WaitingMark(status: status, tappedAt: instant)
+
+        // let block = state.moment.block(for: blockID)
+        // if block.end < instant {
+        //     // trigger failure logic
+
+        // }
         Task {
             let result = await Self.withBackgroundTime("send tap") {
                 await EventQueueHost.mark(blockID: blockID, status: status, note: note, at: instant,
