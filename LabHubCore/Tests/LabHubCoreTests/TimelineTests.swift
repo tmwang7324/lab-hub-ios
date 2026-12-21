@@ -150,6 +150,12 @@ struct TimelineCanMarkTests {
         #expect(try !row(status).canMark)
     }
 
+    @Test("only a skipped work block can be marked Done after the fact", arguments: ["planned", "missed", "done", "skipped", "failed"])
+    func doneAfterSkip(status: String) throws {
+        #expect(try row(status).canMarkDoneAfterSkip == (status == "skipped"))
+        #expect(try !row(status, kind: "break").canMarkDoneAfterSkip)
+    }
+
     @Test("a break can never be marked, whatever its status", arguments: ["planned", "missed", "done", "skipped", "failed"])
     func breaks(status: String) throws {
         let result = try row(status, kind: "break")

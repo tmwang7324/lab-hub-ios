@@ -31,6 +31,13 @@ public struct TimelineRow: Equatable, Sendable, Identifiable {
         }
     }
 
+    /// Whether a skipped work block can still be marked Done: you skipped it, then finished it after all.
+    /// Done opens the what-happened form; the vault records the tap as done, or failed when it is after the
+    /// block's end (ADR 0008). Only Done is offered: a skipped block can't be skipped again.
+    public var canMarkDoneAfterSkip: Bool {
+        status == .skipped && !isBreak
+    }
+
     public init(blockID: String, start: Date, end: Date, text: String, status: Status, isBreak: Bool, isCurrent: Bool) {
         self.blockID = blockID
         self.start = start

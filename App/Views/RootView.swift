@@ -10,6 +10,8 @@ struct RootView: View {
     /// Done on a block (the current card or a timeline row). Skip opens the what-happened form instead.
     var mark: (String, TapStatus) -> Void = { _, _ in }
     var openWhatHappened: (String) -> Void = { _ in }
+    /// Done on a block the plan shows skipped: opens the what-happened form, which sends Done.
+    var doneAfterSkip: (String) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
@@ -25,7 +27,8 @@ struct RootView: View {
                 }
                 Section("Today") {
                     if state.hasRefreshed {
-                        DayTimelineView(rows: state.timeline, marked: state.marked, mark: mark, skip: openWhatHappened)
+                        DayTimelineView(rows: state.timeline, marked: state.marked, mark: mark, skip: openWhatHappened,
+                                        doneAfterSkip: doneAfterSkip)
                     } else {
                         ProgressView("Loading")
                     }

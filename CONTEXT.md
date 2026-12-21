@@ -67,7 +67,7 @@ _Avoid_: done for today, no plan today
 ### Writing back from the phone
 
 **Block button**:
-Done or Skip on a work block whose status is still planned or missed, tapped on the Live Activity or on any work block in the app's timeline (past, current or future); both behave the same. Skip also opens the what-happened note. A block that is done, skipped or failed shows its status instead, and that status is final.
+Done or Skip on a work block whose status is still planned or missed, tapped on the Live Activity or on any work block in the app's timeline (past, current or future); both behave the same. Skip also opens the what-happened note. A block that is done or failed shows its status instead, and that status is final. A skipped block still offers Done alone, for a block you finished after skipping it: it opens the what-happened note, and the vault records done, or failed when the tap is after the block's end (ADR 0009).
 _Avoid_: action, tab, intent
 
 **Block activity dismissal**:
