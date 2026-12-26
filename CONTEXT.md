@@ -97,9 +97,9 @@ An unticked item in the vault's deadlines checklist: a due date, the item text a
 _Avoid_: due item, task, reminder
 
 **Overdue deadline**:
-A deadline whose due date is before today in New York. It shows first, oldest first, in red.
+A deadline whose due date is before the day the feed was built, in New York. It shows first, oldest first, in red. The feed decides this, not the phone, so between midnight and the morning build a deadline due yesterday is not overdue yet.
 _Avoid_: late, missed (missed is a block status)
 
 **Deadlines window**:
-Today through 14 days from today, in New York. The app's deadlines section shows overdue deadlines, then those inside the window by date (High, then Med, then Low on the same date), then one line counting the deadlines after it.
+The day the feed was built through 14 days after it, in New York; the feed applies it, and the app shows the result as is. The app's deadlines section shows overdue deadlines, then those inside the window by date (High, then Med, then Low on the same date), then one line counting the deadlines after it. On a stale feed the section still shows, with one line saying it may be out of date; with no cached feed it is hidden.
 _Avoid_: upcoming, horizon
