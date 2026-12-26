@@ -89,3 +89,17 @@ _Avoid_: outbox, backlog
 **What-happened note**:
 Free text you write about a block after tapping Skip. Submitting it empty still marks the block skipped; closing it without submitting marks nothing. A non-empty note is saved word for word in that day's journal under the block's time and task; it never changes the plan.
 _Avoid_: reflection (that is the end-of-block "How did it go?" flow), comment, log
+
+### Deadlines
+
+**Deadline**:
+An unticked item in the vault's deadlines checklist: a due date, the item text and a priority (High, Med or Low). A ticked item is finished and is not a deadline any more. Deadlines are separate from plans and blocks: they have a date but no time, and nothing on the phone marks them done.
+_Avoid_: due item, task, reminder
+
+**Overdue deadline**:
+A deadline whose due date is before today in New York. It shows first, oldest first, in red.
+_Avoid_: late, missed (missed is a block status)
+
+**Deadlines window**:
+Today through 14 days from today, in New York. The app's deadlines section shows overdue deadlines, then those inside the window by date (High, then Med, then Low on the same date), then one line counting the deadlines after it.
+_Avoid_: upcoming, horizon
