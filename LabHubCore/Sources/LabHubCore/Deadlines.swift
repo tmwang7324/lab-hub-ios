@@ -49,7 +49,7 @@ public enum DeadlineList {
     /// The section at `instant`, or `nil` when there is no feed that decodes. A missing or malformed
     /// `deadlines` value gives an empty section. Logs counts only, never deadline text.
     public static func section(feedData: Data?, at instant: Date, log: LabHubLog = .shared) -> DeadlineSection? {
-        guard let feedData, let feed = try? Feed.decode(feedData, log: log) else { return nil }
+        guard let feedData, let feed = try? Feed.decode(feedData, log: LabHubLog(sinks: [])) else { return nil }
 
         let today = NewYorkDate.string(of: instant)
         let tomorrow = NewYorkDate.string(of: instant, addingDays: 1)

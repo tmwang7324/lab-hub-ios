@@ -12,7 +12,7 @@ enum NewYorkDate {
 
     /// The New York date `days` calendar days after `instant`, as `YYYY-MM-DD`, so dates compare as text.
     static func string(of instant: Date, addingDays days: Int = 0) -> String {
-        let calendar = calendar
+        let calendar = Self.calendar
         let shifted = calendar.date(byAdding: .day, value: days, to: instant) ?? instant
         let c = calendar.dateComponents([.year, .month, .day], from: shifted)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
