@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlines section (spec #54): how it works</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1f; --muted:#6b6b70; --line:#e3e0d8; --card:#fff; --accent:#b4531f; --red:#c0392b; --ok:#1e7d4f; --code:#f4f1ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17171a; --fg:#ececef; --muted:#9a9aa2; --line:#33333a; --card:#202024; --accent:#e58a54; --red:#ff6b5e; --ok:#4cc38a; --code:#26262b; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 18px 80px; }
+  h1 { font-size:1.7rem; line-height:1.25; margin:.2em 0 .3em; }
+  h2 { font-size:1.3rem; margin:2.2em 0 .5em; padding-top:.6em; border-top:1px solid var(--line); }
+  h3 { font-size:1.05rem; margin:1.6em 0 .4em; }
+  p, li { max-width:72ch; }
+  .sub { color:var(--muted); }
+  nav.toc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 16px; }
+  nav.toc ol { margin:.3em 0; padding-left:1.3em; }
+  a { color:var(--accent); }
+  pre { background:var(--code); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow-x:auto; font-size:13px; line-height:1.45; }
+  pre code { white-space:pre; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:.9em; }
+  .cite { font-size:.8rem; color:var(--muted); margin:-.4em 0 .8em; }
+  .callout { border-left:4px solid var(--accent); background:var(--card); padding:8px 14px; margin:1em 0; border-radius:0 8px 8px 0; }
+  .callout.lang { border-color:#5b7fd6; }
+  .callout.warn { border-color:var(--red); }
+  .callout b:first-child { display:block; margin-bottom:2px; }
+  table { border-collapse:collapse; width:100%; font-size:.88rem; margin:.6em 0 1em; display:block; overflow-x:auto; }
+  th, td { border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--card); }
+  .flow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:1em 0; }
+  .box { background:var(--card); border:1.5px solid var(--line); border-radius:8px; padding:7px 10px; font-size:.85rem; }
+  .box b { display:block; font-size:.9rem; }
+  .box.hl { border-color:var(--accent); }
+  .arrow { color:var(--muted); font-size:1.2rem; }
+  .vflow { display:flex; flex-direction:column; gap:4px; margin:1em 0; }
+  .vflow .arrow { text-align:center; }
+  .tree { font-size:.88rem; }
+  .tree .node { border-left:2px solid var(--line); margin-left:12px; padding:3px 0 3px 12px; }
+  .tag { display:inline-block; font-size:.72rem; padding:0 6px; border-radius:10px; border:1px solid var(--line); color:var(--muted); margin-left:4px; }
+  /* timeline diagram */
+  .bands { display:grid; grid-template-columns: 1fr 3fr 1fr; gap:3px; margin:1em 0 .3em; font-size:.8rem; text-align:center; }
+  .bands div { padding:8px 4px; border-radius:6px; }
+  .b-over { background:rgba(192,57,43,.15); border:1px solid var(--red); }
+  .b-win { background:rgba(30,125,79,.12); border:1px solid var(--ok); }
+  .b-late { background:var(--card); border:1px dashed var(--muted); }
+  /* demo */
+  .demo { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .demo input[type=range] { width:100%; }
+  .phone { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-top:10px; background:var(--bg); }
+  .phone .row { display:grid; grid-template-columns: 88px 1fr auto; gap:8px; padding:4px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+  .phone .row.over { color:var(--red); }
+  .phone .note { color:var(--muted); font-size:.82rem; padding:4px 0; }
+  .log { font-family: ui-monospace, Menlo, monospace; font-size:12px; background:var(--code); border-radius:8px; padding:8px; margin-top:8px; white-space:pre-wrap; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:center; font-size:.9rem; }
+  button { font:inherit; padding:5px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer; }
+  /* quiz */
+  .q { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:12px 0; }
+  .q .opts button { display:block; width:100%; text-align:left; margin:5px 0; }
+  .q .opts button.right { border-color:var(--ok); background:rgba(30,125,79,.12); }
+  .q .opts button.wrong { border-color:var(--red); background:rgba(192,57,43,.12); }
+  .q .why { display:none; font-size:.9rem; margin-top:6px; }
+  .q.answered .why { display:block; }
+  .status { font-weight:600; font-size:.78rem; padding:1px 8px; border-radius:10px; }
+  .fixed { background:rgba(30,125,79,.15); color:var(--ok); }
+  .report { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:4px 14px 10px; margin:12px 0; font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Deadlines in Lab Hub: overdue, the next 14 days, and the rest</h1>
+<p class="sub">Spec #54, tickets #55 (phone), #56 (vault feed builder), #57 (fixture sanitizer). Range: lab-hub-ios <code>41cf9a8..ccffb4d</code>, vault <code>ad83911..a69079d</code>, branch <code>claude/fervent-knuth-v0hgpy</code>. Built by the unattended <code>/build-flow loop</code> on 2026-12-27. About 10 minutes to read.</p>
+
+<div class="callout warn"><b>Read this first: the Swift has never been compiled.</b>The container that built it has no Swift toolchain. The Python sides ran (vault 160 tests, sanitizer 9 tests, all pass). <code>cd LabHubCore && swift test</code>, the unsigned <code>xcodebuild</code> and the on-phone check still have to run on your Mac. This is why #55 is still open.</div>
+
+<nav class="toc"><b>Contents</b>
+<ol>
+  <li><a href="#bg">Background</a></li>
+  <li><a href="#intuition">Intuition</a> and the <a href="#demo">live demo</a></li>
+  <li><a href="#arch">Architecture map</a></li>
+  <li><a href="#walk">Code walkthrough</a></li>
+  <li><a href="#quiz">Quiz</a></li>
+  <li><a href="#review">Code review</a></li>
+  <li><a href="#notcovered">Not covered here</a></li>
+</ol></nav>
+
+<h2 id="bg">1. Background</h2>
+<p>Lab Hub has two halves. The <b>vault</b> (your Obsidian repo) runs a GitHub Action that turns your plan notes into one file, <code>feed.json</code>, on its <code>feed</code> branch. The <b>iPhone app</b> fetches that file, caches it, and draws the screen, the lock screen widget and the Live Activity from it. So far the feed held only plans: days and their blocks.</p>
+<p>Your deadlines lived in <code>Plans/Deadlines.md</code>, a checklist like <code>- [ ] **2027-01-02** · text · High</code>, and reached you only through a daily email. This change carries them through the same pipe:</p>
+<div class="flow">
+  <div class="box"><b>Plans/Deadlines.md</b>checklist in the vault</div><span class="arrow">→</span>
+  <div class="box hl"><b>build_feed.py</b>#56: <code>parse_deadlines</code></div><span class="arrow">→</span>
+  <div class="box"><b>feed.json</b><code>"deadlines": [...]</code></div><span class="arrow">→</span>
+  <div class="box"><b>App cache</b>same fetch, same push</div><span class="arrow">→</span>
+  <div class="box hl"><b>DeadlineList.section</b>#55, every refresh</div><span class="arrow">→</span>
+  <div class="box"><b>DeadlinesView</b>under the timeline</div>
+</div>
+<p>One design rule shapes everything: <b>the vault sends raw data, the phone decides.</b> The builder sends every unticked deadline in file order, with no sorting, no window and no overdue flag. The phone works out "overdue", "in the window" and "Tomorrow" each time it draws, so the labels turn at midnight New York even when the feed hasn't been rebuilt.</p>
+<p>#57 is the guard rail: this repo is public, so when you sanitize a real feed into a test fixture, the deadline text becomes <code>Deadline 1</code>, <code>Deadline 2</code>…</p>
+
+<h2 id="intuition">2. Intuition</h2>
+<p>Say it is <b>Fri Nov 20, 10:00 AM in New York</b>, and the feed holds these five deadlines in this file order:</p>
+<table>
+<tr><th>pos</th><th>due</th><th>text</th><th>priority</th><th>where it lands</th></tr>
+<tr><td>0</td><td>2026-11-19</td><td>Deadline 1</td><td>low</td><td>overdue (before today)</td></tr>
+<tr><td>1</td><td>2026-11-21</td><td>Deadline 2</td><td>low</td><td>window, "Tomorrow"</td></tr>
+<tr><td>2</td><td>2026-11-21</td><td>Deadline 3</td><td>high</td><td>window, "Tomorrow", <b>before</b> Deadline 2 (High beats Low)</td></tr>
+<tr><td>3</td><td>2026-12-04</td><td>Deadline 4</td><td>med</td><td>window, day 14, the last day inside</td></tr>
+<tr><td>4</td><td>2026-12-05</td><td>Deadline 5</td><td>high</td><td>day 15: only counted, "1 more after the next 14 days"</td></tr>
+</table>
+<p>The whole module is: compute three strings (<code>today</code>, <code>tomorrow</code>, <code>lastDay</code>), sort once, then split by comparing date <i>strings</i>.</p>
+<div class="bands">
+  <div class="b-over">overdue<br><code>due &lt; today</code></div>
+  <div class="b-win">deadlines window<br><code>today ≤ due ≤ today+14</code></div>
+  <div class="b-late">later (count only)<br><code>due &gt; today+14</code></div>
+</div>
+<div class="callout"><b>Why compare dates as text?</b><code>"2026-11-19" &lt; "2026-11-20"</code> is true as plain string comparison because the format is fixed-width, biggest unit first. So no <code>Date</code> math, no time zones, no hours, just "which New York day is it". The time zone matters in exactly one place: turning <i>now</i> into today's string (<code>NewYorkDate.string(of:)</code>).</div>
+
+<h3 id="demo">Live demo</h3>
+<p class="sub">An illustration in JavaScript, not the real Swift. It copies the rules of <code>DeadlineList.section</code>: string dates, the 14-day window, the sort, the labels. Slide the clock across midnight New York and watch "Tomorrow" become "Today" and Deadline 1 go red, with no fetch.</p>
+<div class="demo">
+  <div class="controls">
+    <label>New York time: <b id="clock"></b></label>
+    <button id="play">Play</button>
+    <label><input type="checkbox" id="stale"> feed older than 26 h (stale)</label>
+    <label><input type="checkbox" id="broken"> <code>deadlines</code> is not a list</label>
+  </div>
+  <input type="range" id="slider" min="0" max="2880" step="15" value="1380">
+  <div class="phone" id="phone"></div>
+  <div class="log" id="log"></div>
+</div>
+
+<h2 id="arch">3. Architecture map</h2>
+
+<h3>Type inventory</h3>
+<table>
+<tr><th>Type</th><th>Kind</th><th>Job and key fields</th></tr>
+<tr><td><code>DeadlineList</code></td><td>enum, no cases (a namespace)</td><td>The one public entry point, <code>section(feedData:at:log:)</code>. Holds <code>windowDays = 14</code>.</td></tr>
+<tr><td><code>DeadlineSection</code></td><td>struct (value, copied)</td><td><code>overdue</code>, <code>upcoming</code>, <code>laterCount</code>, <code>isStale</code>. What the view draws.</td></tr>
+<tr><td><code>DeadlineRow</code></td><td>struct, <code>Identifiable</code></td><td><code>id</code> (<code>"deadline-&lt;position&gt;"</code>), ready-made <code>dateLabel</code>, <code>text</code>, <code>priority</code>, <code>isOverdue</code>.</td></tr>
+<tr><td><code>DeadlineRow.Priority</code></td><td>enum with <code>String</code> raw values</td><td><code>high</code>, <code>med</code>, <code>low</code>; the raw values are the JSON words.</td></tr>
+<tr><td><code>Payload</code>, <code>Entry</code>, <code>Item</code></td><td>private structs</td><td>The module's own decoder: <code>Payload</code> = <code>{deadlines: [Entry]?}</code>; <code>Entry</code> never throws; <code>Item</code> = a readable entry plus its file <code>position</code>.</td></tr>
+<tr><td><code>NewYorkDate</code></td><td>internal enum</td><td>The shared "today in New York" rule: <code>calendar</code>, <code>string(of:addingDays:)</code>, <code>instant(of:)</code>. Moved out of <code>DayTimeline</code>.</td></tr>
+<tr><td><code>Feed</code></td><td>existing internal struct</td><td>Unchanged. Used only to answer "does this decode at all?" and <code>isStale(at:)</code>.</td></tr>
+<tr><td><code>ScreenState.deadlines</code></td><td>field, <code>DeadlineSection?</code></td><td><code>nil</code> = section hidden.</td></tr>
+<tr><td><code>DeadlinesView</code>, <code>DeadlineRowView</code></td><td>SwiftUI views (structs)</td><td>Layout only: stale line, empty line, red rows, later-count line.</td></tr>
+</table>
+
+<h3>Hierarchy: who holds whom</h3>
+<div class="tree">
+  <div><b>AppModel</b> <span class="tag">class, @MainActor</span> <code>App/AppModel.swift:160-176</code></div>
+  <div class="node">owns <b>feedCache: AppGroupFeedCache</b> <code>App/AppModel.swift:21</code>
+    <div class="node">calls <b>DeadlineList.section</b> <code>LabHubCore/Sources/LabHubCore/Deadlines.swift:51</code>
+      <div class="node">uses <b>Feed.decode</b> (silent log) + <b>Feed.isStale</b>
+        <div class="node">uses private <b>Payload → Entry → Item</b> <code>Deadlines.swift:94-140</code></div>
+        <div class="node">uses <b>NewYorkDate</b> <code>NewYorkDate.swift:5-31</code> <span class="tag">also used by DayTimeline</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="node">writes <b>state.deadlines</b> → <b>RootView</b> <code>App/Views/RootView.swift:36-40</code> → <b>DeadlinesView</b></div>
+</div>
+<p>No protocols here: every call is to a concrete static function, so there's nothing to resolve at runtime.</p>
+
+<h3>Hidden sources of values</h3>
+<ul>
+<li><code>log: LabHubLog = .shared</code>: a default parameter. The app passes its own <code>log</code>; tests pass a <code>LogRecorder</code>.</li>
+<li>The <code>Feed.decode</code> inside <code>section</code> always uses <code>LabHubLog(sinks: [])</code>, a silent log, whatever you pass. Your <code>log</code> only gets the deadline counts and the not-a-list warning (review finding S2).</li>
+<li><code>windowDays = 14</code> is a private constant, not configurable.</li>
+<li>A missing or unknown priority becomes <code>.low</code>: <code>?? .low</code> on the phone, and <code>"low"</code> in the builder as well.</li>
+<li><code>Feed.staleAfter</code> (26 h, in <code>Feed.swift</code>) decides <code>isStale</code>; deadlines just reuse it.</li>
+</ul>
+
+<h3>State and mutation</h3>
+<table>
+<tr><th>State</th><th>Created</th><th>Mutated</th><th>Read by</th><th>When</th></tr>
+<tr><td><code>state.deadlines</code></td><td><code>App/ScreenState.swift</code> (defaults to <code>nil</code>)</td><td><code>App/AppModel.swift:176</code>, only</td><td><code>RootView.swift:36</code></td><td>every refresh: launch, foreground, pull, push, <b>minute clock tick</b></td></tr>
+<tr><td>cached feed bytes</td><td>the Refresher saves a 200 that decodes</td><td>a fetch only</td><td><code>AppModel.swift:164</code>, once per refresh, shared by timeline and deadlines</td><td>a clock tick reads the same bytes again</td></tr>
+</table>
+<p>Nothing is stored between refreshes: the section is rebuilt from bytes and the clock every time. That's why midnight needs no special code.</p>
+
+<h3>Process flow (one refresh)</h3>
+<div class="vflow">
+  <div class="box">1. A trigger: launch, foreground, pull, feed-changed push, or the minute <code>clockTick</code></div><div class="arrow">↓</div>
+  <div class="box">2. <code>refresher.refresh(trigger:at:)</code>: fetches unless it's a tick, saves good bytes</div><div class="arrow">↓</div>
+  <div class="box hl">3. <code>let cached = try? await feedCache.load()</code>: <b>read once</b> <code>AppModel.swift:164</code></div><div class="arrow">↓</div>
+  <div class="box">4. <code>timelineRows(cached?.body, at:)</code> and <code>DeadlineList.section(feedData: cached?.body, at:)</code> from the same bytes</div><div class="arrow">↓</div>
+  <div class="box">5. Inside <code>section</code>: bytes → <code>Feed</code> (gate + stale) and bytes → <code>Payload</code> → <code>[Entry]</code> → <code>[Item]</code> → sorted → <code>[DeadlineRow]</code></div><div class="arrow">↓</div>
+  <div class="box">6. <code>state.timeline</code> and <code>state.deadlines</code> are assigned together, with no <code>await</code> in between</div><div class="arrow">↓</div>
+  <div class="box">7. SwiftUI redraws <code>DeadlinesView</code></div>
+</div>
+
+<h3>Trace one value: <code>today</code></h3>
+<ol>
+<li>Born from the instant: <code>let today = NewYorkDate.string(of: instant)</code>, <code>Deadlines.swift:54</code>.</li>
+<li>Its time zone comes from <code>NewYorkDate.calendar</code>, a Gregorian calendar set to <code>America/New_York</code>, <code>NewYorkDate.swift:7-11</code>. The phone's own zone is never used.</li>
+<li>It sets the label: <code>case today: "Today"</code>, <code>Deadlines.swift:71</code>.</li>
+<li>It sets the red flag: <code>isOverdue: item.due &lt; today</code>, <code>Deadlines.swift:76</code>.</li>
+<li>It splits the lists: <code>$0.due &lt; today</code> and <code>$0.due &gt;= today</code>, <code>Deadlines.swift:79-80</code>.</li>
+<li>The view reads only the result: <code>row.isOverdue ? Color.red : …</code>, <code>App/Views/DeadlinesView.swift:38-45</code>.</li>
+<li>The same rule picks "today's plan" in the timeline: <code>NewYorkDate.string(of: instant)</code> at <code>Timeline.swift:79</code>. One helper, so the screen agrees on what day it is (story 12).</li>
+</ol>
+
+<h2 id="walk">4. Code walkthrough</h2>
+
+<h3>4.1 The builder reads the checklist (vault, #56)</h3>
+<pre><code>CHECKLIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*\[[^\[\]]{0,3}\](?!\()")  # not a [[link]] or [a](url) bullet
+TICKED_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*\[[xX]\]")
+DEADLINE = re.compile(r"^\s*[-*]\s+\[ \]\s+\*\*(\d{4}-\d{2}-\d{2})\*\*\s*·(.*)$")</code></pre>
+<p class="cite">vault <code>.github/scripts/build_feed.py:40-42</code></p>
+<p>Three regexes, three jobs. <code>CHECKLIST_ITEM</code> is deliberately loose: anything that <i>looks</i> like a checkbox line. <code>TICKED_ITEM</code> silently skips finished items. <code>DEADLINE</code> is strict: the exact shape. A line that looks like a checkbox but fails <code>DEADLINE</code> gets a warning. The loose detector is review finding P1: before it, <code>- [  ]</code> or <code>+ [ ]</code> just vanished.</p>
+<pre><code>    for n, line in enumerate(lines, start=1):
+        if not CHECKLIST_ITEM.match(line) or TICKED_ITEM.match(line):
+            continue
+        d = parse_deadline(line)
+        if d:
+            out.append(d)
+        else:
+            warnings.append(f"{DEADLINES_FILE}: line {n}: can't read deadline; skipped")</code></pre>
+<p class="cite">vault <code>.github/scripts/build_feed.py:317-324</code></p>
+<div class="callout"><b>Privacy rule</b>The warning names the file and line number, never the text: warnings end up in <code>feed.json</code> and in logs.</div>
+<pre><code>    text, sep, priority = rest.rpartition("·")
+    priority = clean(priority).lower()
+    # the last segment is a priority only if it is a known one or a single word (a typo)
+    if not sep or (priority not in PRIORITIES and len(priority.split()) > 1):
+        text, priority = rest, ""</code></pre>
+<p class="cite">vault <code>.github/scripts/build_feed.py:295-299</code></p>
+<p>The last <code>·</code> segment counts as the priority only if it is high/med/low or a single word (a typo like <code>Urgent</code> still maps to low). Otherwise the whole rest is the text. That's finding P2/S3: before it, <code>**date** · A · B</code> lost <code>B</code>.</p>
+
+<h3>4.2 The phone's own decoder (#55)</h3>
+<pre><code>    private struct Entry: Decodable {
+        let due: String?
+        let text: String?
+        let priority: String?
+        ...
+        init(from decoder: any Decoder) {
+            let c = try? decoder.container(keyedBy: CodingKeys.self)
+            due = try? c?.decode(String.self, forKey: .due)
+            text = try? c?.decode(String.self, forKey: .text)
+            priority = try? c?.decode(String.self, forKey: .priority)
+        }
+    }</code></pre>
+<p class="cite"><code>LabHubCore/Sources/LabHubCore/Deadlines.swift:125-139</code></p>
+<p>A hand-written <code>init</code> that <b>can't throw</b>: every field is <code>try?</code>, so a bad entry becomes an <code>Entry</code> full of <code>nil</code> instead of an error that would sink the whole array. The next step drops it.</p>
+<div class="callout lang"><b>Swift: <code>try?</code> and <code>?.</code></b><code>try? x()</code> turns "throws an error" into "returns <code>nil</code>", like <code>try { return x() } catch { return undefined }</code> in TS. <code>c?.decode(...)</code> is optional chaining: if <code>c</code> is <code>nil</code> the call is skipped and gives <code>nil</code>, as in TS. <code>Codable</code>/<code>Decodable</code> is <code>JSON.parse</code> plus a type, done by the compiler, and a custom <code>init(from:)</code> overrides the generated one.</div>
+<pre><code>        let items = entries.enumerated().compactMap { position, entry -> Item? in
+            guard let due = entry.due, let text = entry.text, let date = NewYorkDate.instant(of: due) else { return nil }
+            return Item(position: position, due: due, date: date, text: text,
+                        priority: entry.priority.flatMap(DeadlineRow.Priority.init(rawValue:)) ?? .low)
+        }</code></pre>
+<p class="cite"><code>LabHubCore/Sources/LabHubCore/Deadlines.swift:103-107</code></p>
+<p><code>enumerated()</code> gives the file position before anything is dropped, so the tie-break stays "file order". <code>compactMap</code> is <code>map</code> plus "drop the <code>nil</code>s" (like <code>.map(...).filter(Boolean)</code>). <code>NewYorkDate.instant(of:)</code> rejects <code>"not-a-date"</code> and impossible dates like Feb 30 by a round trip (<code>NewYorkDate.swift:22-30</code>).</p>
+<div class="callout lang"><b>Swift: <code>guard let … else { return nil }</code></b>An early return that unwraps optionals: after the guard, <code>due</code>, <code>text</code> and <code>date</code> are plain non-optional values. It's the TS <code>if (!due || !text) return undefined;</code> pattern, except the compiler then knows the types are no longer optional.</div>
+
+<h3>4.3 The one entry point</h3>
+<pre><code>    public static func section(feedData: Data?, at instant: Date, log: LabHubLog = .shared) -> DeadlineSection? {
+        guard let feedData, let feed = try? Feed.decode(feedData, log: LabHubLog(sinks: [])) else { return nil }
+
+        let today = NewYorkDate.string(of: instant)
+        let tomorrow = NewYorkDate.string(of: instant, addingDays: 1)
+        let lastDay = NewYorkDate.string(of: instant, addingDays: windowDays)
+
+        // By date, then High, Med, Low, then file order.
+        let items = decode(feedData, log: log).sorted {
+            ($0.due, rank($0.priority), $0.position) &lt; ($1.due, rank($1.priority), $1.position)
+        }</code></pre>
+<p class="cite"><code>LabHubCore/Sources/LabHubCore/Deadlines.swift:51-61</code></p>
+<p>Two decodes of the same bytes, on purpose. <code>Feed.decode</code> is the gate: if the feed isn't readable at all, return <code>nil</code> and the section hides, because the can't-refresh card already explains (story 18). The private decoder then reads <code>deadlines</code> separately, so a broken <code>deadlines</code> value can never make the feed unreadable (story 19).</p>
+<div class="callout lang"><b>Swift: tuple comparison</b><code>(a, b, c) &lt; (x, y, z)</code> compares left to right, like sorting by several keys in Python: <code>key=lambda i: (i.due, rank(i.priority), i.position)</code>. <code>$0</code>/<code>$1</code> are the closure's unnamed arguments. <code>guard let feedData</code> (Swift 5.7+) is short for <code>guard let feedData = feedData</code>.</div>
+<pre><code>            let label = switch item.due {
+            case today: "Today"
+            case tomorrow: "Tomorrow"
+            default: formatter.string(from: item.date)
+            }</code></pre>
+<p class="cite"><code>LabHubCore/Sources/LabHubCore/Deadlines.swift:70-74</code></p>
+<div class="callout lang"><b>Swift: <code>switch</code> as an expression</b>Since Swift 5.9 a <code>switch</code> can produce a value, like a Java 14+ switch expression. <code>case today:</code> matches by equality against a variable, not just literals. The formatter uses <code>en_US_POSIX</code> and the New York calendar, so it prints "Sun Jan 3" whatever the phone's language.</div>
+
+<h3>4.4 App wiring and the view</h3>
+<pre><code>        let cached = try? await feedCache.load()
+        let timeline = timelineRows(cached?.body, at: instant)
+        // Rebuilt on every refresh, clock tick included, so labels and overdue turn at midnight without a fetch.
+        let deadlines = DeadlineList.section(feedData: cached?.body, at: instant, log: log)</code></pre>
+<p class="cite"><code>App/AppModel.swift:164-167</code></p>
+<p>The cache is read once and both the timeline and the deadlines get the same bytes. Before, <code>timelineRows</code> loaded the cache itself; it now takes the bytes, so one refresh can't mix two cache versions.</p>
+<pre><code>                if state.hasRefreshed, let deadlines = state.deadlines {
+                    Section("Deadlines") {
+                        DeadlinesView(section: deadlines)
+                    }
+                }</code></pre>
+<p class="cite"><code>App/Views/RootView.swift:36-40</code></p>
+<p><code>DeadlinesView</code> (<code>App/Views/DeadlinesView.swift:7-29</code>) only lays out: the stale line, "No deadlines in the next 14 days" when both lists are empty, <code>ForEach(section.overdue + section.upcoming)</code>, and "N more after the next 14 days". There's no Done button, because ticking stays in Obsidian (story 28).</p>
+<div class="callout lang"><b>SwiftUI vs React</b><code>body</code> is <code>render()</code>; <code>if</code> inside it is <code>{cond &amp;&amp; &lt;Text/&gt;}</code>; <code>ForEach</code> over <code>Identifiable</code> rows is <code>.map</code> with <code>key={row.id}</code>. The view never computes anything, the same as a React component that only receives props.</div>
+
+<h3>4.5 Sanitizer and leak test (#57)</h3>
+<pre><code>def sanitize_deadline(deadline: dict, index: int) -> dict:
+    require_known(deadline, KNOWN_DEADLINE_KEYS, f"deadline {index + 1}")
+    # `due` and `priority` are copied through, so neither may hold free text.
+    if not DEADLINE_DUE.fullmatch(str(deadline.get("due"))):
+        sys.exit(f"deadline {index + 1}: 'due' must be YYYY-MM-DD")
+    if deadline.get("priority") not in DEADLINE_PRIORITIES:
+        sys.exit(f"deadline {index + 1}: 'priority' must be high, med or low")
+    return {**deadline, "text": f"Deadline {index + 1}"}</code></pre>
+<p class="cite"><code>Scripts/sanitize_feed.py:88-95</code></p>
+<p>Text is replaced, and the two copied-through fields must be shaped so they can't smuggle free text. <code>FixtureLeakTests.swift</code> now checks the <code>deadlines</code> key too (every text matches <code>^Deadline \d+$</code>), so the public-repo guard actually covers it. The fixture with a deliberately bad entry was written by hand, because the sanitizer refuses bad entries.</p>
+
+<h2 id="quiz">5. Quiz</h2>
+<div id="quizbox"></div>
+
+<h2 id="review">6. Code review</h2>
+<p>Unattended loop: two Claude reviewers (Standards, Spec), no Codex, no council. Round 1 found 4 issues. All were fixed, and both reviewers confirmed CLEAN in round 2. Reports are condensed from what was received; no personal text was quoted.</p>
+
+<div class="report">
+<h3>## Standards (round 1)</h3>
+<p><i>3 findings: 1 must-fix, 1 should-fix, 1 nit. Worst: a likely Swift compile error at <code>NewYorkDate.swift:15</code>. Vault 159 OK, sanitizer 9 OK, no Swift compiled. No privacy leak in fixtures, tests or logs.</i></p>
+<ul>
+<li><b>S1</b> must-fix, <code>NewYorkDate.swift:15</code>: <code>let calendar = calendar</code> inside a static func initialises a local from the same-named static property; likely "variable used within its own initial value". Fix <code>Self.calendar</code>. <span class="status fixed">fixed ccffb4d</span></li>
+<li><b>S2</b> should-fix, <code>Deadlines.swift:52</code>: decoding the same cached bytes with the real log repeated "decoding feed" / "feed decoded" on every refresh (standards auto-fix rule 3, duplicate log messages). Fix: silent log for the gate decode. <span class="status fixed">fixed ccffb4d (auto, standards)</span></li>
+<li><b>S3</b> nit, vault <code>build_feed.py:295-297</code>: no priority + <code>·</code> in the text → the last part was dropped. <span class="status fixed">fixed a69079d (with P2)</span></li>
+</ul>
+<p><b>Round 2:</b> S1, S2, S3 fixed; widened checklist patterns checked; no new findings. <b>Verdict: CLEAN.</b></p>
+</div>
+
+<div class="report">
+<h3>## Spec (round 1)</h3>
+<p><i>2 findings (0 must-fix, 1 should-fix, 1 nit). Worst is P1: some unreadable checklist lines are dropped with no build warning. No missing stories, no scope creep that matters. Every Swift row traced by reading only.</i></p>
+<ul>
+<li><b>P1</b> should-fix, vault <code>build_feed.py:40</code>, <code>:315-317</code>: <code>- [  ]</code>, <code>- [ x]</code>, <code>+ [ ]</code>, <code>1. [ ]</code> were skipped with no warning (stories 20, 21). Fix: widen the detector, keep <code>DEADLINE</code> strict. <span class="status fixed">fixed a69079d</span></li>
+<li><b>P2</b> nit, vault <code>build_feed.py:295-301</code>: same as S3 (stories 9, 22). <span class="status fixed">fixed a69079d</span></li>
+</ul>
+<p>Test trace: all 30 stories and every decision trace to code. Stories 1, 15 (message), 24, 25, 27, 28 and 30 have no driving test, by the spec's Testing Decisions (view, wiring or manual).</p>
+<p><b>Round 2:</b> P1, P2 fixed; S1, S2 conflict with no spec decision. <b>Verdict: CLEAN.</b></p>
+</div>
+
+<h3>Review log</h3>
+<table>
+<tr><th>ID</th><th>Choice</th><th>Reason</th><th>Confirmed</th></tr>
+<tr><td>S1</td><td>fixed ccffb4d</td><td>likely compile error</td><td>Standards r2</td></tr>
+<tr><td>S2</td><td>fixed ccffb4d (auto, standards)</td><td>duplicate feed-decode log lines</td><td>Standards r2, Spec r2</td></tr>
+<tr><td>P1</td><td>fixed a69079d</td><td>stories 20–21 need a warning</td><td>Spec r2, Standards r2</td></tr>
+<tr><td>P2/S3</td><td>fixed a69079d</td><td>text after a <code>·</code> was lost</td><td>Spec r2, Standards r2</td></tr>
+</table>
+<p>Nothing left open. Not verified by anyone: compiling and running the Swift, and the on-phone check.</p>
+
+<h2 id="notcovered">7. Not covered here</h2>
+<ul>
+<li>The test files line by line (<code>DeadlinesTests.swift</code>, <code>NewYorkDateTests.swift</code>, vault <code>test_build_feed.py</code>): their names match the tickets' acceptance criteria.</li>
+<li>The fixture <code>feed-deadlines-2026-11-20.json</code> (229 lines of placeholder data).</li>
+<li><code>clean()</code> in the builder (unchanged, reused for deadline text).</li>
+<li>Turning off the daily email: your call, after the on-phone check.</li>
+</ul>
+<p class="sub">Main idea: the vault ships raw deadlines and the phone rebuilds the whole section from cached bytes plus the clock on every refresh. That's why midnight, a stale feed and a broken <code>deadlines</code> value need no special code paths.</p>
+</main>
+
+<script>
+(function () {
+  // ---- live demo (illustration of DeadlineList.section) ----
+  var deadlines = [
+    { due: "2026-11-19", text: "Deadline 1", priority: "low" },
+    { due: "2026-11-21", text: "Deadline 2", priority: "low" },
+    { due: "2026-11-21", text: "Deadline 3", priority: "high" },
+    { due: "2026-11-21", text: "Deadline 4", priority: "med" },
+    { due: "2026-12-05", text: "Deadline 5", priority: "med" },
+    { due: "2026-12-06", text: "Deadline 6", priority: "high" },
+    { due: "not-a-date", text: "Deadline 7", priority: "high" }
+  ];
+  var DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  // New York calendar days, simulated with UTC date arithmetic on the NY wall clock.
+  function dayString(base, addDays) {
+    var d = new Date(Date.UTC(base.y, base.m - 1, base.d + addDays));
+    return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
+  }
+  function parseDay(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return null;
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    if (dayString({ y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }, 0) !== s) return null;
+    return d;
+  }
+  function label(s) { var d = parseDay(s); return DAYS[d.getUTCDay()] + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCDate(); }
+  var rank = { high: 0, med: 1, low: 2 };
+
+  function section(minutes, stale, broken, logLines) {
+    // minutes since Thu Nov 19 2026 00:00 New York
+    var dayOffset = Math.floor(minutes / 1440);
+    var base = { y: 2026, m: 11, d: 19 + dayOffset };
+    var today = dayString(base, 0), tomorrow = dayString(base, 1), lastDay = dayString(base, 14);
+    var items = [];
+    if (broken) {
+      logLines.push("[feed] warning: deadlines value in the feed is not a list; showing none");
+    } else {
+      deadlines.forEach(function (e, pos) {
+        if (parseDay(e.due)) items.push({ pos: pos, due: e.due, text: e.text, priority: rank[e.priority] === undefined ? "low" : e.priority });
+      });
+      logLines.push("[feed] info: deadlines: " + items.length + " decoded, " + (deadlines.length - items.length) + " dropped");
+    }
+    items.sort(function (a, b) {
+      if (a.due !== b.due) return a.due < b.due ? -1 : 1;
+      if (rank[a.priority] !== rank[b.priority]) return rank[a.priority] - rank[b.priority];
+      return a.pos - b.pos;
+    });
+    function row(i) {
+      var l = i.due === today ? "Today" : i.due === tomorrow ? "Tomorrow" : label(i.due);
+      return { label: l, text: i.text, priority: i.priority, over: i.due < today };
+    }
+    return {
+      today: today,
+      overdue: items.filter(function (i) { return i.due < today; }).map(row),
+      upcoming: items.filter(function (i) { return i.due >= today && i.due <= lastDay; }).map(row),
+      later: items.filter(function (i) { return i.due > lastDay; }).length,
+      stale: stale
+    };
+  }
+
+  var slider = document.getElementById("slider"), phone = document.getElementById("phone"),
+      logBox = document.getElementById("log"), clock = document.getElementById("clock"),
+      staleBox = document.getElementById("stale"), brokenBox = document.getElementById("broken"),
+      playBtn = document.getElementById("play");
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  function draw() {
+    var mins = +slider.value, logLines = [];
+    var s = section(mins, staleBox.checked, brokenBox.checked, logLines);
+    var d = parseDay(s.today), h = Math.floor((mins % 1440) / 60), mm = mins % 60;
+    var h12 = ((h + 11) % 12) + 1;
+    clock.textContent = DAYS[d.getUTCDay()] + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCDate() + ", " + h12 + ":" + pad(mm) + (h < 12 ? " AM" : " PM");
+    var html = "<b>Deadlines</b>";
+    if (s.stale) html += '<div class="note">Deadlines may be out of date</div>';
+    if (!s.overdue.length && !s.upcoming.length) html += '<div class="note">No deadlines in the next 14 days</div>';
+    s.overdue.concat(s.upcoming).forEach(function (r) {
+      var p = r.priority === "high" ? "High" : r.priority === "med" ? "Med" : "Low";
+      html += '<div class="row' + (r.over ? " over" : "") + '"><span>' + esc(r.label) + "</span><span>" + esc(r.text) + "</span><span>" + p + "</span></div>";
+    });
+    if (s.later > 0) html += '<div class="note">' + s.later + " more after the next 14 days</div>";
+    phone.innerHTML = html;
+    logLines.unshift("today=" + s.today + "  (string compare: overdue if due < today)");
+    logBox.textContent = logLines.join("\n");
+  }
+  var timer = null;
+  playBtn.addEventListener("click", function () {
+    if (timer) { clearInterval(timer); timer = null; playBtn.textContent = "Play"; return; }
+    playBtn.textContent = "Pause";
+    timer = setInterval(function () {
+      var v = +slider.value + 15; if (v > +slider.max) v = 0; slider.value = v; draw();
+    }, 120);
+  });
+  [slider, staleBox, brokenBox].forEach(function (el) { el.addEventListener("input", draw); el.addEventListener("change", draw); });
+  draw();
+
+  // ---- quiz ----
+  var quiz = [
+    { q: "It's Thu Dec 3, 11:59 PM in New York and the feed hasn't been rebuilt since morning. A minute later the clock tick fires. What happens to a deadline due 2026-12-03?",
+      a: ["Nothing until the next feed fetch", "It turns red and moves to overdue, because the tick rebuilds the section from the cached bytes and the new 'today' string", "It disappears, because the builder dropped it", "It moves into 'later'"],
+      c: 1, why: "AppModel calls DeadlineList.section on every refresh, clock ticks included. today becomes \"2026-12-04\", and \"2026-12-03\" < today, so it lands in overdue." },
+    { q: "The feed's deadlines value is the string \"oops\" instead of an array. What does the screen show?",
+      a: ["The can't-refresh card; the whole feed is unreadable", "The deadlines section is hidden (nil)", "An empty deadlines section ('No deadlines in the next 14 days'); the Moment and timeline are unaffected", "The app crashes on decode"],
+      c: 2, why: "Feed.decode ignores the deadlines key, so the gate passes. The private Payload decode throws, which is caught: one warning, an empty list, so an empty section." },
+    { q: "Swift: in Entry.init(from:), the container call fails and c is nil. What is due after `due = try? c?.decode(String.self, forKey: .due)`?",
+      a: ["The init throws", "due is nil: optional chaining skips the call, and try? keeps it nil", "due is an empty string", "It doesn't compile, because try? can't follow c?"],
+      c: 1, why: "c?.decode(...) short-circuits to nil when c is nil, and try? turns any error into nil as well. So the entry exists with all-nil fields and compactMap drops it later." },
+    { q: "Two deadlines are both due tomorrow: file position 1 is Low, position 2 is High. Which comes first in upcoming?",
+      a: ["Position 1, because file order wins", "Position 2: the tuple (due, rank, position) compares rank before position, and High ranks 0", "Random, because sorted isn't stable", "They're merged into one row"],
+      c: 1, why: "Tuple comparison goes left to right: same due, then rank 0 (High) < rank 2 (Low). Position only breaks ties of the same date and priority." },
+    { q: "Swift: why can DeadlineRow be passed from AppModel's refresh into SwiftUI state without any locking?",
+      a: ["Because it's a class marked @MainActor", "Because it's a struct of value types marked Sendable, so every holder gets its own copy", "Because SwiftUI copies objects deeply", "It can't; it needs an actor"],
+      c: 1, why: "A struct is a value type: assignment copies it, like a Java record with only primitives and strings. Sendable tells the Swift 6 compiler that crossing concurrency boundaries is safe." }
+  ];
+  var box = document.getElementById("quizbox");
+  quiz.forEach(function (item, qi) {
+    var div = document.createElement("div"); div.className = "q";
+    var h = document.createElement("p"); h.innerHTML = "<b>Q" + (qi + 1) + ".</b> " + esc(item.q); div.appendChild(h);
+    var opts = document.createElement("div"); opts.className = "opts";
+    var why = document.createElement("p"); why.className = "why";
+    item.a.forEach(function (text, ai) {
+      var b = document.createElement("button"); b.textContent = text;
+      b.addEventListener("click", function () {
+        Array.prototype.forEach.call(opts.children, function (x, xi) { x.className = xi === item.c ? "right" : ""; });
+        if (ai !== item.c) b.className = "wrong";
+        why.textContent = (ai === item.c ? "Right. " : "Not quite. ") + item.why;
+        div.classList.add("answered");
+      });
+      opts.appendChild(b);
+    });
+    div.appendChild(opts); div.appendChild(why); box.appendChild(div);
+  });
+})();
+</script>
+</body>
+</html>
