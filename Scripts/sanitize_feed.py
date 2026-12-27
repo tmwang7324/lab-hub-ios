@@ -27,6 +27,9 @@ SAFE_ACTUAL_END = re.compile(r"^(?:(?:~|By )?\d{1,2}:\d{2} ?[AP]M(?: Nov \d+)?|â
 KNOWN_DAY_KEYS = {"date", "p1", "p2", "window", "note_path", "parking_lot_count", "non_negotiables", "blocks"}
 KNOWN_BLOCK_KEYS = {"row", "start", "end", "kind", "status", "status_raw", "task", "priority", "done_test",
                     "actual_end", "time_uncertain", "tips", "private"}
+KNOWN_DEADLINE_KEYS = {"due", "text", "priority"}
+DEADLINE_DUE = re.compile(r"\d{4}-\d{2}-\d{2}")
+DEADLINE_PRIORITIES = ("high", "med", "low")
 
 
 def require_known(keys, known: set, where: str) -> None:
@@ -82,6 +85,16 @@ def sanitize_day(day: dict, index: int) -> dict:
     return out
 
 
+def sanitize_deadline(deadline: dict, index: int) -> dict:
+    require_known(deadline, KNOWN_DEADLINE_KEYS, f"deadline {index + 1}")
+    # `due` and `priority` are copied through, so neither may hold free text.
+    if not DEADLINE_DUE.fullmatch(str(deadline.get("due"))):
+        sys.exit(f"deadline {index + 1}: 'due' must be YYYY-MM-DD")
+    if deadline.get("priority") not in DEADLINE_PRIORITIES:
+        sys.exit(f"deadline {index + 1}: 'priority' must be high, med or low")
+    return {**deadline, "text": f"Deadline {index + 1}"}
+
+
 def sanitize(feed: dict) -> dict:
     out = dict(feed)
     # a fixed, realistic build time: 6:00 AM New York on the feed's "today"
@@ -89,6 +102,8 @@ def sanitize(feed: dict) -> dict:
     out["source_commit"] = "0000000"
     out["plans"] = [sanitize_day(d, i) for i, d in enumerate(feed["plans"])]
     out["warnings"] = [f"Warning {i + 1}" for i in range(len(feed.get("warnings") or []))]
+    if "deadlines" in feed:
+        out["deadlines"] = [sanitize_deadline(d, i) for i, d in enumerate(feed["deadlines"])]
     return out
 
 

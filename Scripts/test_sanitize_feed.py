@@ -56,5 +56,39 @@ class PrivateField(unittest.TestCase):
             sanitize_feed.sanitize(feed_with({"notes": "secret"}))
 
 
+class Deadlines(unittest.TestCase):
+    def test_deadline_text_replaced_dates_and_priorities_kept(self):
+        feed = feed_with({})
+        feed["deadlines"] = [
+            {"due": "2026-11-19", "text": "secret form", "priority": "high"},
+            {"due": "2026-12-09", "text": "secret payment", "priority": "low"},
+        ]
+        self.assertEqual(sanitize_feed.sanitize(feed)["deadlines"], [
+            {"due": "2026-11-19", "text": "Deadline 1", "priority": "high"},
+            {"due": "2026-12-09", "text": "Deadline 2", "priority": "low"},
+        ])
+
+    def test_feed_without_deadlines_unchanged_behaviour(self):
+        out = sanitize_feed.sanitize(feed_with({}))
+        self.assertEqual(set(out), {"version", "generated_at", "today", "source_commit", "plans", "warnings"})
+        self.assertEqual(out["generated_at"], "2026-11-20T06:00:00-05:00")
+        self.assertEqual(out["plans"][0]["blocks"][0]["task"], "Task 1")
+
+    def test_an_unknown_deadline_field_stops_the_script(self):
+        feed = feed_with({})
+        feed["deadlines"] = [{"due": "2026-11-20", "text": "secret", "priority": "med", "note": "secret"}]
+        with self.assertRaises(SystemExit):
+            sanitize_feed.sanitize(feed)
+
+    def test_free_text_in_a_deadline_date_or_priority_stops_the_script(self):
+        for field in ("due", "priority"):
+            feed = feed_with({})
+            deadline = {"due": "2026-11-20", "text": "secret", "priority": "med"}
+            deadline[field] = "secret"
+            feed["deadlines"] = [deadline]
+            with self.subTest(field=field), self.assertRaises(SystemExit):
+                sanitize_feed.sanitize(feed)
+
+
 if __name__ == "__main__":
     unittest.main()
