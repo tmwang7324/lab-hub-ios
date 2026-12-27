@@ -26,6 +26,8 @@ struct ScreenState: Equatable {
     var hasRefreshed: Bool
     /// Every block of today's plan, the current one marked (`DayTimeline.rows`); empty with no cached plan.
     var timeline: [TimelineRow] = []
+    /// The deadlines section (`DeadlineList.section`); `nil` (hidden) with no cached feed.
+    var deadlines: DeadlineSection?
     /// How many taps the Event queue still has to send (`EventQueue.pendingCounts`).
     var pendingEvents = 0
     /// Blocks tapped Done or Skip and not yet answered by the feed, so the buttons give way to a "Marked" line.

@@ -76,7 +76,7 @@ public enum DayTimeline {
         }
 
         let plan = planHolding(heldID)
-            ?? feed.plans.first { $0.date == newYorkDate(of: instant) }
+            ?? feed.plans.first { $0.date == NewYorkDate.string(of: instant) }
             ?? planHolding(nextID)
         guard let plan else {
             log.info(.moment, "timeline at \(instant): no plan for the day")
@@ -99,12 +99,5 @@ public enum DayTimeline {
         case .skipped: .skipped
         case .missed: .missed
         }
-    }
-
-    private static func newYorkDate(of instant: Date) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-        let c = calendar.dateComponents([.year, .month, .day], from: instant)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }

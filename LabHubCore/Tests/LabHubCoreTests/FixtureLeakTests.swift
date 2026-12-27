@@ -7,7 +7,7 @@ import Testing
 
 @Suite("Fixtures hold only placeholder text")
 struct FixtureLeakTests {
-    static let fixtures = ["feed-2026-11-10", "feed-2026-11-20", "feed-2026-11-23"]
+    static let fixtures = ["feed-2026-11-10", "feed-2026-11-20", "feed-2026-11-23", "feed-deadlines-2026-11-20"]
 
     /// Free-text fields mapped to the only shape they may have. `nil` (JSON null) is always fine.
     static let dayRules: [String: String] = [
@@ -42,6 +42,20 @@ struct FixtureLeakTests {
         #expect(json["source_commit"] as? String == "0000000")
         for warning in json["warnings"] as? [String] ?? [] where !matches(#"^Warning \d+$"#, warning) {
             leaks.append("warning: \(warning)")
+        }
+
+        for item in json["deadlines"] as? [[String: Any]] ?? [] {
+            for (key, value) in item {
+                // `not-a-date` is the deadline fixture's deliberately bad entry.
+                let pattern: String? = switch key {
+                case "due": #"^(\d{4}-\d{2}-\d{2}|not-a-date)$"#
+                case "text": #"^Deadline \d+$"#
+                case "priority": #"^(high|med|low)$"#
+                default: nil
+                }
+                if let pattern, let text = value as? String, matches(pattern, text) { continue }
+                leaks.append("deadline \(key): \(value)")
+            }
         }
 
         for day in json["plans"] as? [[String: Any]] ?? [] {

@@ -1,4 +1,4 @@
-// The one screen: the Moment, today's timeline, the Config section and the cached feed's age and location.
+// The one screen: the Moment, today's timeline, the deadlines, the Config section and the cached feed's age and location.
 // Pull to refresh calls `refresh`. Nothing here ever shows the token.
 
 import LabHubCore
@@ -31,6 +31,11 @@ struct RootView: View {
                                         doneAfterSkip: doneAfterSkip)
                     } else {
                         ProgressView("Loading")
+                    }
+                }
+                if state.hasRefreshed, let deadlines = state.deadlines {
+                    Section("Deadlines") {
+                        DeadlinesView(section: deadlines)
                     }
                 }
                 Section("Config") {

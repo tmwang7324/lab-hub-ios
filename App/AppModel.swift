@@ -160,8 +160,11 @@ final class AppModel {
         let publicationRevision = await LiveActivityHost.controller.publicationRevision()
         let outcome = await refresher.refresh(trigger: trigger, at: instant)
         // Read before the guard and assigned together with the Moment below, with no suspension in between,
-        // so the card and the timeline always come from the same refresh.
-        let timeline = await timelineRows(at: instant)
+        // so the card, the timeline and the deadlines always come from the same refresh.
+        let cached = try? await feedCache.load()
+        let timeline = timelineRows(cached?.body, at: instant)
+        // Rebuilt on every refresh, clock tick included, so labels and overdue turn at midnight without a fetch.
+        let deadlines = DeadlineList.section(feedData: cached?.body, at: instant, log: log)
         guard ticket > appliedTicket else { return }
         appliedTicket = ticket
 
@@ -170,6 +173,7 @@ final class AppModel {
         state.cacheAge = outcome.cacheAge
         state.hasRefreshed = true
         state.timeline = timeline
+        state.deadlines = deadlines
         // The widget keeps the schedule it last built until iOS asks again, so after a fetch tell it to
         // rebuild from the feed just cached. A clock tick fetches nothing, so it has nothing new to show.
         if trigger.fetchesFeed {
@@ -184,9 +188,9 @@ final class AppModel {
 
     /// The timeline from the cached feed. No cache, or one that doesn't decode, gives no rows: the Moment
     /// card already says what is wrong. Never logs plan text.
-    private func timelineRows(at instant: Date) async -> [TimelineRow] {
-        guard let cached = try? await feedCache.load() else { return [] }
-        return (try? DayTimeline.rows(feedData: cached.body, at: instant, log: log)) ?? []
+    private func timelineRows(_ feedData: Data?, at instant: Date) -> [TimelineRow] {
+        guard let feedData else { return [] }
+        return (try? DayTimeline.rows(feedData: feedData, at: instant, log: log)) ?? []
     }
 
     /// A fetch's answer replaces the last problem (none means it worked). A clock tick never fetches, so
